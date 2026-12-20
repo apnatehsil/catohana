@@ -139,7 +139,7 @@ export default function ClientsPage() {
 
       const timestamp = Date.now();
       const parsedClients: StoredClient[] = rawRows
-        .map((row, idx) => {
+        .map((row, idx): StoredClient | null => {
           const name = pickValue(row, ['clientname', 'name', 'partyname', 'firmname', 'trade', 'company']);
           if (!name) return null;
 
