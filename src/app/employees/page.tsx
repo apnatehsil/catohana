@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
-  Plus, Trash2, UserCog, Briefcase, CheckCircle2, Clock, ChevronDown, ChevronUp,
+  Plus, Trash2, UserCog, Briefcase, CheckCircle2, Clock,
+  ChevronDown, ChevronUp, KeyRound, X, ExternalLink,
 } from 'lucide-react';
 import { formatISTDate } from '@/lib/formatters';
 
@@ -13,6 +15,8 @@ interface Employee {
   mobile: string;
   email: string;
   specialization: string;
+  username?: string;
+  password?: string;
   isActive: boolean;
 }
 
@@ -40,6 +44,8 @@ const SEED_EMPLOYEES: Employee[] = [
     mobile: '9812099001',
     email: 'amit@catohana.com',
     specialization: 'GST & Accounting',
+    username: 'amit',
+    password: '1234',
     isActive: true,
   },
   {
@@ -49,6 +55,8 @@ const SEED_EMPLOYEES: Employee[] = [
     mobile: '9812099002',
     email: 'neha@catohana.com',
     specialization: 'ITR, TDS & Audit',
+    username: 'neha',
+    password: '1234',
     isActive: true,
   },
 ];
@@ -60,12 +68,19 @@ export default function EmployeesPage() {
   const [trayTab, setTrayTab] = useState<Record<string, 'PENDING' | 'COMPLETED'>>({});
   const [showForm, setShowForm] = useState(false);
 
+  // Edit Login Credentials modal
+  const [credModalEmp, setCredModalEmp] = useState<Employee | null>(null);
+  const [credUsername, setCredUsername] = useState('');
+  const [credPassword, setCredPassword] = useState('');
+
   const [form, setForm] = useState({
     name: '',
     role: 'ACCOUNTANT' as Employee['role'],
     mobile: '',
     email: '',
     specialization: '',
+    username: '',
+    password: '',
   });
 
   useEffect(() => {
@@ -98,6 +113,7 @@ export default function EmployeesPage() {
 
   const handleAdd = () => {
     if (!form.name.trim()) return;
+    const autoUser = form.name.trim().toLowerCase().replace(/\s+/g, '');
     const item: Employee = {
       id: `emp-${Date.now()}`,
       name: form.name.trim(),
@@ -105,11 +121,39 @@ export default function EmployeesPage() {
       mobile: form.mobile.trim() || '—',
       email: form.email.trim(),
       specialization: form.specialization.trim() || 'General Practice',
+      username: form.username.trim().toLowerCase() || autoUser,
+      password: form.password.trim() || '1234',
       isActive: true,
     };
     saveEmployees([item, ...employees]);
     setShowForm(false);
-    setForm({ name: '', role: 'ACCOUNTANT', mobile: '', email: '', specialization: '' });
+    setForm({
+      name: '',
+      role: 'ACCOUNTANT',
+      mobile: '',
+      email: '',
+      specialization: '',
+      username: '',
+      password: '',
+    });
+  };
+
+  const openCredModal = (emp: Employee) => {
+    setCredModalEmp(emp);
+    setCredUsername(emp.username || emp.name.toLowerCase().replace(/\s+/g, ''));
+    setCredPassword(emp.password || '1234');
+  };
+
+  const saveCredentials = () => {
+    if (!credModalEmp || !credUsername.trim() || !credPassword.trim()) return;
+    saveEmployees(
+      employees.map((e) =>
+        e.id === credModalEmp.id
+          ? { ...e, username: credUsername.trim().toLowerCase(), password: credPassword.trim() }
+          : e
+      )
+    );
+    setCredModalEmp(null);
   };
 
   const toggleActive = (id: string) => {
@@ -134,25 +178,88 @@ export default function EmployeesPage() {
 
   return (
     <div className="space-y-6">
+      {/* Set / Update Employee Login Modal */}
+      {credModalEmp && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="card-3d rounded-2xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div>
+                <h2 className="text-base font-bold">Employee Portal Login</h2>
+                <p className="text-xs text-slate-500">{credModalEmp.name}</p>
+              </div>
+              <button onClick={() => setCredModalEmp(null)} className="p-1 text-slate-400">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium mb-1">Username *</label>
+                <input
+                  value={credUsername}
+                  onChange={(e) => setCredUsername(e.target.value)}
+                  placeholder="e.g. amit"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Password *</label>
+                <input
+                  value={credPassword}
+                  onChange={(e) => setCredPassword(e.target.value)}
+                  placeholder="Enter password"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                onClick={() => setCredModalEmp(null)}
+                className="px-4 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={!credUsername.trim() || !credPassword.trim()}
+                onClick={saveCredentials}
+                className="btn-3d px-5 py-2 text-sm rounded-xl bg-indigo-600 text-white font-medium disabled:opacity-50"
+              >
+                Save Login
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Employees &amp; Staff</h1>
           <p className="text-sm text-slate-500">
-            Manage staff roles and inspect each employee&apos;s pending work tray, deadlines, and completed work.
+            Manage staff login credentials and inspect each employee&apos;s pending work tray and completed work.
           </p>
         </div>
-        <button
-          onClick={() => setShowForm((prev) => !prev)}
-          className="btn-3d inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-medium"
-        >
-          <Plus className="h-4 w-4" />
-          Add Staff Member
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/employee-portal"
+            className="card-3d inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium text-emerald-700 dark:text-emerald-400"
+          >
+            Employee Portal
+            <ExternalLink className="h-3.5 w-3.5" />
+          </Link>
+          <button
+            onClick={() => setShowForm((prev) => !prev)}
+            className="btn-3d inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-medium"
+          >
+            <Plus className="h-4 w-4" />
+            Add Staff Member
+          </button>
+        </div>
       </div>
 
       {showForm && (
         <div className="card-3d rounded-2xl p-5 space-y-4">
-          <h2 className="text-sm font-semibold">Add New Staff Member</h2>
+          <h2 className="text-sm font-semibold">Add New Staff Member &amp; Portal Login</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <input
               placeholder="Full Name *"
@@ -188,6 +295,18 @@ export default function EmployeesPage() {
               value={form.specialization}
               onChange={(e) => setForm({ ...form, specialization: e.target.value })}
               className="md:col-span-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+            />
+            <input
+              placeholder="Portal Username (e.g. nikhil)"
+              value={form.username}
+              onChange={(e) => setForm({ ...form, username: e.target.value })}
+              className="rounded-xl border border-indigo-300 dark:border-indigo-700 bg-transparent px-3 py-2 text-sm"
+            />
+            <input
+              placeholder="Portal Password (default: 1234)"
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              className="rounded-xl border border-indigo-300 dark:border-indigo-700 bg-transparent px-3 py-2 text-sm"
             />
           </div>
           <div className="flex justify-end gap-2">
@@ -226,13 +345,22 @@ export default function EmployeesPage() {
                     <p className="text-xs text-slate-500">{emp.role}</p>
                   </div>
                 </div>
-                <button
-                  onClick={() => deleteEmployee(emp.id)}
-                  title="Delete Staff"
-                  className="p-1 text-slate-400 hover:text-red-600"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => openCredModal(emp)}
+                    title="Set / Change Username & Password"
+                    className="p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 hover:bg-indigo-100"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    onClick={() => deleteEmployee(emp.id)}
+                    title="Delete Staff"
+                    className="p-1.5 text-slate-400 hover:text-red-600"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
               <div className="text-xs text-slate-500 space-y-1">
@@ -243,7 +371,9 @@ export default function EmployeesPage() {
                   </span>
                 </p>
                 <p>Mobile: {emp.mobile}</p>
-                {emp.email && <p>Email: {emp.email}</p>}
+                <p className="text-[11px] font-mono text-indigo-600 dark:text-indigo-400">
+                  Login: {emp.username || 'Not set (click key icon)'}
+                </p>
               </div>
 
               {/* Work Tray Summary Badges */}
