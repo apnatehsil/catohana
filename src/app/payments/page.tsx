@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Printer, CheckCircle2, Receipt, X } from 'lucide-react';
+import { Printer, CheckCircle2, Receipt, X, Trash2 } from 'lucide-react';
 import { api, StoredClient } from '@/lib/api-client';
 import { formatINR, formatISTDate } from '@/lib/formatters';
 import { PaymentMode } from '@/types/domain';
@@ -168,6 +168,13 @@ export default function PaymentsPage() {
       );
     },
   });
+
+  const deleteReceipt = (id: string) => {
+    const next = receipts.filter((r) => r.id !== id);
+    setReceipts(next);
+    window.localStorage.setItem(RECEIPTS_KEY, JSON.stringify(next));
+    if (selectedReceipt?.id === id) setSelectedReceipt(null);
+  };
 
   const statusBadge = (s: FeeReceipt['paymentStatus']) => {
     if (s === 'FULLY_PAID') return { label: 'FULLY PAID', cls: 'bg-emerald-100 text-emerald-800 border-emerald-300' };
@@ -467,7 +474,7 @@ export default function PaymentsPage() {
                   <th className="px-4 py-3">Client &amp; Service</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3 text-right">Paid</th>
-                  <th className="px-4 py-3 text-right">Print</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -498,13 +505,22 @@ export default function PaymentsPage() {
                         {formatINR(r.amountPaid)}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => setSelectedReceipt(r)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700"
-                        >
-                          <Printer className="h-3.5 w-3.5" />
-                          Print
-                        </button>
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            onClick={() => setSelectedReceipt(r)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700"
+                          >
+                            <Printer className="h-3.5 w-3.5" />
+                            Print
+                          </button>
+                          <button
+                            onClick={() => deleteReceipt(r.id)}
+                            title="Delete Fee Receipt"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
