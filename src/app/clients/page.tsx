@@ -6,7 +6,7 @@ import * as XLSX from 'xlsx';
 import {
   Upload, Download, Plus, Search, Trash2, FileSpreadsheet, CheckCircle2,
   ChevronDown, ChevronRight, MessageCircle, RotateCcw, CalendarClock, UserCheck,
-  Pencil, FolderOpen, FolderPlus, X, FileText, HardDrive,
+  Pencil, FolderOpen, X,
 } from 'lucide-react';
 import { api, StoredClient } from '@/lib/api-client';
 import { formatINR } from '@/lib/formatters';
@@ -34,24 +34,11 @@ interface FirmProfileLite {
   phone?: string;
 }
 
-// Minimal types for Chrome/Edge File System Access API
-interface FsFileHandleLite {
-  kind: 'file';
-  name: string;
-  getFile: () => Promise<File>;
-}
-
-interface FsDirHandleLite {
-  kind: 'directory';
-  name: string;
-  values: () => AsyncIterable<FsFileHandleLite | FsDirHandleLite>;
-  getDirectoryHandle: (name: string, options?: { create?: boolean }) => Promise<FsDirHandleLite>;
-}
-
 const CLIENTS_KEY = 'catohana_clients_v1';
 const EMPLOYEES_KEY = 'catohana_employees_v1';
 const SERVICES_KEY = 'catohana_client_services_v1';
 const PROFILE_KEY = 'catohana_firm_profile_v1';
+const FOLDER_LINKS_KEY = 'catohana_client_folders_v1';
 
 const DEFAULT_STAFF = ['Amit Sharma', 'Neha Verma', 'Senior Partner'];
 
@@ -69,10 +56,6 @@ const VALID_CATEGORIES: ClientCategory[] = [
   'INDIVIDUAL', 'PROPRIETORSHIP', 'PARTNERSHIP', 'LLP',
   'PRIVATE_LIMITED', 'PUBLIC_LIMITED', 'TRUST_SOCIETY', 'OTHER',
 ];
-
-function sanitizeFolderName(name: string): string {
-  return name.replace(/[<>:"/\\|?*]/g, '_').trim();
-}
 
 function pickValue(row: Record<string, unknown>, keys: string[]): string {
   const normalizedEntries = Object.entries(row).map(([k, v]) => [
@@ -116,14 +99,10 @@ export default function ClientsPage() {
   // Edit Client Modal state
   const [editingClient, setEditingClient] = useState<StoredClient | null>(null);
 
-  // PC Local Folder state (Chrome/Edge File System Access API)
-  const [rootDirHandle, setRootDirHandle] = useState<FsDirHandleLite | null>(null);
-  const [folderModal, setFolderModal] = useState<{
-    client: StoredClient;
-    folderName: string;
-    exists: boolean;
-    files: { name: string; handle: FsFileHandleLite }[];
-  } | null>(null);
+  // Linked Folder state (Google Drive / OneDrive URL or PC folder path)
+  const [folderLinks, setFolderLinks] = useState<Record<string, string>>({});
+  const [linkFolderClient, setLinkFolderClient] = useState<StoredClient | null>(null);
+  const [folderLinkInput, setFolderLinkInput] = useState('');
 
   const [staffList, setStaffList] = useState<string[]>(DEFAULT_STAFF);
   const [serviceMap, setServiceMap] = useState<Record<string, ClientServiceDue>>({});
@@ -175,6 +154,15 @@ export default function ClientsPage() {
         // ignore
       }
     }
+
+    const rawFolders = window.localStorage.getItem(FOLDER_LINKS_KEY);
+    if (rawFolders) {
+      try {
+        setFolderLinks(JSON.parse(rawFolders) as Record<string, string>);
+      } catch {
+        // ignore
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -205,62 +193,32 @@ export default function ClientsPage() {
     queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   };
 
-  // Connect Master Client Folder on PC
-  const connectMasterFolder = async (): Promise<FsDirHandleLite | null> => {
-    const picker = (window as unknown as { showDirectoryPicker?: (opts?: { mode?: string }) => Promise<FsDirHandleLite> })
-      .showDirectoryPicker;
-    if (!picker) {
-      setErrorMsg('PC Folder access requires Google Chrome or Microsoft Edge on desktop.');
-      return null;
-    }
-    try {
-      const handle = await picker({ mode: 'readwrite' });
-      setRootDirHandle(handle);
-      setStatusMsg(`Connected PC Master Folder: "${handle.name}"`);
-      return handle;
-    } catch {
-      return null;
-    }
-  };
-
-  const openClientFolder = async (client: StoredClient) => {
+  const openClientFolder = (client: StoredClient) => {
     setErrorMsg(null);
-    let dir = rootDirHandle;
-    if (!dir) {
-      dir = await connectMasterFolder();
-      if (!dir) return;
+    const savedLink = folderLinks[client.id]?.trim();
+    if (!savedLink) {
+      setLinkFolderClient(client);
+      setFolderLinkInput('');
+      return;
     }
 
-    const folderName = sanitizeFolderName(client.name);
-    try {
-      const subDir = await dir.getDirectoryHandle(folderName, { create: false });
-      const files: { name: string; handle: FsFileHandleLite }[] = [];
-      for await (const entry of subDir.values()) {
-        if (entry.kind === 'file') {
-          files.push({ name: entry.name, handle: entry });
-        }
-      }
-      setFolderModal({ client, folderName, exists: true, files });
-    } catch {
-      setFolderModal({ client, folderName, exists: false, files: [] });
+    if (/^https?:\/\//i.test(savedLink)) {
+      window.open(savedLink, '_blank', 'noopener,noreferrer');
+    } else {
+      navigator.clipboard.writeText(savedLink);
+      setStatusMsg(
+        `Folder path copied (${savedLink}). Press Win + R → Ctrl + V → Enter to open it in File Explorer.`
+      );
     }
   };
 
-  const createClientFolderOnPC = async () => {
-    if (!folderModal || !rootDirHandle) return;
-    try {
-      await rootDirHandle.getDirectoryHandle(folderModal.folderName, { create: true });
-      setFolderModal({ ...folderModal, exists: true, files: [] });
-      setStatusMsg(`Created folder "${folderModal.folderName}" inside "${rootDirHandle.name}" on your PC.`);
-    } catch {
-      setErrorMsg('Could not create folder. Please grant write permission when prompted by Chrome.');
-    }
-  };
-
-  const previewLocalFile = async (fileHandle: FsFileHandleLite) => {
-    const file = await fileHandle.getFile();
-    const url = URL.createObjectURL(file);
-    window.open(url, '_blank', 'noopener,noreferrer');
+  const saveClientFolderLink = () => {
+    if (!linkFolderClient) return;
+    const updated = { ...folderLinks, [linkFolderClient.id]: folderLinkInput.trim() };
+    setFolderLinks(updated);
+    window.localStorage.setItem(FOLDER_LINKS_KEY, JSON.stringify(updated));
+    setStatusMsg(`Saved folder link for "${linkFolderClient.name}". Click the folder icon anytime to open it.`);
+    setLinkFolderClient(null);
   };
 
   const handleSaveEditedClient = () => {
@@ -535,6 +493,44 @@ export default function ClientsPage() {
         </div>
       )}
 
+      {/* Link Existing Folder Modal */}
+      {linkFolderClient && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="card-3d rounded-2xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold">Link Folder — {linkFolderClient.name}</h2>
+              <button onClick={() => setLinkFolderClient(null)} className="p-1 text-slate-400">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500">
+              Paste a <strong>Google Drive / OneDrive folder URL</strong> (opens directly in a new tab) or a{' '}
+              <strong>PC folder path</strong> like <code>D:\Clients\FirmName</code>.
+            </p>
+            <input
+              value={folderLinkInput}
+              onChange={(e) => setFolderLinkInput(e.target.value)}
+              placeholder="https://drive.google.com/drive/folders/... or D:\Clients\..."
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setLinkFolderClient(null)}
+                className="px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={saveClientFolderLink}
+                className="btn-3d px-4 py-1.5 text-sm rounded-xl bg-indigo-600 text-white"
+              >
+                Save Folder Link
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Edit Client Modal */}
       {editingClient && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
@@ -615,6 +611,19 @@ export default function ClientsPage() {
                   className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
                 />
               </div>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-medium mb-1">Linked Folder URL / PC Path</label>
+                <input
+                  value={folderLinks[editingClient.id] || ''}
+                  onChange={(e) => {
+                    const updated = { ...folderLinks, [editingClient.id]: e.target.value };
+                    setFolderLinks(updated);
+                    window.localStorage.setItem(FOLDER_LINKS_KEY, JSON.stringify(updated));
+                  }}
+                  placeholder="https://drive.google.com/drive/folders/... or D:\Clients\..."
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+                />
+              </div>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
@@ -635,80 +644,15 @@ export default function ClientsPage() {
         </div>
       )}
 
-      {/* PC Client Folder Modal */}
-      {folderModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="card-3d rounded-2xl w-full max-w-lg p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-              <div className="flex items-center gap-2">
-                <FolderOpen className="h-5 w-5 text-amber-500" />
-                <div>
-                  <h2 className="text-base font-bold">{folderModal.client.name}</h2>
-                  <p className="text-xs text-slate-500">
-                    PC Folder: {rootDirHandle?.name} / {folderModal.folderName}
-                  </p>
-                </div>
-              </div>
-              <button onClick={() => setFolderModal(null)} className="p-1 text-slate-400 hover:text-slate-600">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {!folderModal.exists ? (
-              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 p-4 text-center space-y-3">
-                <p className="text-sm text-amber-800 dark:text-amber-200">
-                  No folder named <strong>{folderModal.folderName}</strong> exists yet in <strong>{rootDirHandle?.name}</strong>.
-                </p>
-                <button
-                  onClick={createClientFolderOnPC}
-                  className="btn-3d-emerald inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-medium"
-                >
-                  <FolderPlus className="h-4 w-4" />
-                  Create Client Folder on PC
-                </button>
-              </div>
-            ) : folderModal.files.length === 0 ? (
-              <p className="text-sm text-slate-500 text-center py-6">
-                Folder exists on your PC, but it is currently empty.
-              </p>
-            ) : (
-              <div className="max-h-72 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl">
-                {folderModal.files.map((f) => (
-                  <button
-                    key={f.name}
-                    onClick={() => previewLocalFile(f.handle)}
-                    className="w-full px-4 py-2.5 flex items-center justify-between text-left text-sm hover:bg-indigo-50/50 dark:hover:bg-slate-800/60"
-                  >
-                    <span className="flex items-center gap-2 truncate">
-                      <FileText className="h-4 w-4 text-indigo-500 shrink-0" />
-                      <span className="truncate">{f.name}</span>
-                    </span>
-                    <span className="text-xs text-indigo-600 font-medium shrink-0 ml-2">Open</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Client Database</h1>
           <p className="text-sm text-slate-500">
-            Click any client name for service due dates, folder icon for PC files, or Edit to update details.
+            Click any client name for service due dates, folder icon to open/link their folder, or Edit to update details.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={connectMasterFolder}
-            className="card-3d inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium"
-          >
-            <HardDrive className={`h-4 w-4 ${rootDirHandle ? 'text-emerald-600' : 'text-amber-500'}`} />
-            {rootDirHandle ? `PC Folder: ${rootDirHandle.name}` : 'Connect PC Folder'}
-          </button>
-
           <button
             onClick={downloadTemplate}
             className="card-3d inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium"
@@ -900,6 +844,7 @@ export default function ClientsPage() {
                 filtered.map((c) => {
                   const isExpanded = expandedClientId === c.id;
                   const due = serviceMap[c.id] || DEFAULT_SERVICE_DUE;
+                  const hasFolder = Boolean(folderLinks[c.id]?.trim());
                   return (
                     <React.Fragment key={c.id}>
                       <tr className="hover:bg-indigo-50/40 dark:hover:bg-slate-800/40 transition-colors">
@@ -907,8 +852,12 @@ export default function ClientsPage() {
                           <div className="flex items-start gap-2">
                             <button
                               onClick={() => openClientFolder(c)}
-                              title="Open / Create Client Folder on PC"
-                              className="mt-0.5 p-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-600 hover:bg-amber-100 shrink-0"
+                              title={hasFolder ? 'Open Linked Folder' : 'Link Existing Client Folder'}
+                              className={`mt-0.5 p-1.5 rounded-lg shrink-0 ${
+                                hasFolder
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 hover:bg-emerald-100'
+                                  : 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 hover:bg-amber-100'
+                              }`}
                             >
                               <FolderOpen className="h-4 w-4" />
                             </button>
@@ -973,7 +922,7 @@ export default function ClientsPage() {
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               onClick={() => setEditingClient({ ...c })}
-                              title="Edit Mobile, GSTIN, PAN, Outstanding"
+                              title="Edit Mobile, GSTIN, PAN, Outstanding & Folder Link"
                               className="p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 hover:bg-indigo-100"
                             >
                               <Pencil className="h-3.5 w-3.5" />
