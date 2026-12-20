@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import {
   Users, Briefcase, IndianRupee, AlertTriangle, ExternalLink,
-  Clock, CheckCircle2, ArrowRight,
+  Clock, CheckCircle2, ArrowRight, Eye, EyeOff, Lock,
 } from 'lucide-react';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid,
@@ -72,6 +72,8 @@ export default function DashboardPage() {
   });
 
   const [pendingWork, setPendingWork] = useState<WorkOrderLite[]>([]);
+  // Hidden by default for privacy
+  const [showAmounts, setShowAmounts] = useState(false);
 
   useEffect(() => {
     const raw = window.localStorage.getItem(WORK_KEY);
@@ -108,8 +110,25 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        {/* Quick Portal Links when GST / ITR is pending */}
+        {/* Privacy Toggle & Quick Portal Links */}
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setShowAmounts((prev) => !prev)}
+            className="card-3d inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200"
+          >
+            {showAmounts ? (
+              <>
+                <EyeOff className="h-3.5 w-3.5 text-rose-500" />
+                Hide Amounts
+              </>
+            ) : (
+              <>
+                <Eye className="h-3.5 w-3.5 text-indigo-600" />
+                Show Receivables &amp; Amounts
+              </>
+            )}
+          </button>
+
           {hasPendingGst && (
             <a
               href="https://services.gst.gov.in/services/login"
@@ -172,7 +191,7 @@ export default function DashboardPage() {
               Total Collected
             </p>
             <p className="text-2xl font-bold mt-1 text-emerald-600">
-              {formatINR(data.finance.totalCollected)}
+              {showAmounts ? formatINR(data.finance.totalCollected) : '₹ ••••••'}
             </p>
           </div>
           <IndianRupee className="h-7 w-7 text-emerald-500" />
@@ -183,11 +202,25 @@ export default function DashboardPage() {
           className="card-3d rounded-2xl p-5 flex items-center justify-between cursor-pointer group"
         >
           <div>
-            <p className="text-xs uppercase font-semibold text-slate-500 group-hover:text-rose-600">
-              Total Outstanding
-            </p>
+            <div className="flex items-center gap-2">
+              <p className="text-xs uppercase font-semibold text-slate-500 group-hover:text-rose-600">
+                Total Receivables
+              </p>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setShowAmounts((prev) => !prev);
+                }}
+                title={showAmounts ? 'Hide Receivables' : 'Show Receivables'}
+                className="p-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-indigo-600"
+              >
+                {showAmounts ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
             <p className="text-2xl font-bold mt-1 text-rose-600">
-              {formatINR(data.finance.totalOutstanding)}
+              {showAmounts ? formatINR(data.finance.totalOutstanding) : '₹ ••••••'}
             </p>
           </div>
           <AlertTriangle className="h-7 w-7 text-rose-500" />
@@ -302,24 +335,49 @@ export default function DashboardPage() {
       {/* Revenue Chart & Top Outstanding */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="card-3d rounded-2xl p-5 lg:col-span-2">
-          <h2 className="text-sm font-semibold mb-4">Monthly Billing vs. Collection</h2>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.monthlyTrend}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="month" fontSize={12} />
-                <YAxis fontSize={12} />
-                <Tooltip />
-                <Bar dataKey="revenue" name="Billed" fill="#4f46e5" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="collection" name="Collected" fill="#10b981" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold">Monthly Billing vs. Collection</h2>
+            {!showAmounts && (
+              <button
+                onClick={() => setShowAmounts(true)}
+                className="text-xs text-indigo-600 hover:underline font-medium"
+              >
+                Reveal Chart
+              </button>
+            )}
           </div>
+
+          {showAmounts ? (
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={data.monthlyTrend}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="month" fontSize={12} />
+                  <YAxis fontSize={12} />
+                  <Tooltip />
+                  <Bar dataKey="revenue" name="Billed" fill="#4f46e5" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="collection" name="Collected" fill="#10b981" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="h-64 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-dashed border-slate-300 dark:border-slate-700 flex flex-col items-center justify-center gap-2 text-slate-500">
+              <Lock className="h-6 w-6 opacity-50" />
+              <p className="text-xs">Financial figures are hidden by default.</p>
+              <button
+                onClick={() => setShowAmounts(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Show Amounts
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="card-3d rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Top Outstanding Clients</h2>
+            <h2 className="text-sm font-semibold">Top Receivables</h2>
             <Link href="/clients" className="text-xs text-indigo-600 hover:underline">
               View All
             </Link>
@@ -334,7 +392,9 @@ export default function DashboardPage() {
                     <p className="font-medium truncate">{c.name}</p>
                     <p className="text-xs text-slate-400">{c.clientCode}</p>
                   </div>
-                  <span className="font-bold text-amber-600 shrink-0">{formatINR(c.outstanding)}</span>
+                  <span className="font-bold text-amber-600 shrink-0">
+                    {showAmounts ? formatINR(c.outstanding) : '₹ ••••'}
+                  </span>
                 </div>
               ))
             )}
