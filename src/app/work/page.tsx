@@ -2,7 +2,9 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Plus, Search, Trash2, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
+import {
+  Plus, Search, Trash2, CheckCircle2, Clock, AlertCircle, Pencil, Check, X,
+} from 'lucide-react';
 import { api, StoredClient } from '@/lib/api-client';
 import { formatISTDate } from '@/lib/formatters';
 
@@ -22,13 +24,22 @@ interface WorkOrder {
   notes: string;
 }
 
+interface EmployeeLite {
+  id: string;
+  name: string;
+  isActive?: boolean;
+}
+
 const STORAGE_KEY = 'catohana_work_orders_v1';
+const EMPLOYEES_KEY = 'catohana_employees_v1';
+const DEFAULT_STAFF = ['Amit Sharma', 'Neha Verma', 'Senior Partner'];
 
 const SERVICE_OPTIONS = [
   'GST Monthly Return (GSTR-1 & 3B)',
   'Income Tax Return (ITR)',
   'Tax Audit (44AB)',
   'TDS Return (24Q / 26Q)',
+  'Advance Tax Calculation',
   'ROC / MCA Annual Filing',
   'Accounting & Bookkeeping',
   'GST Registration / Amendment',
@@ -69,9 +80,14 @@ export default function WorkManagementPage() {
   });
 
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
+  const [staffList, setStaffList] = useState<string[]>(DEFAULT_STAFF);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | WorkStatus>('ALL');
   const [showForm, setShowForm] = useState(false);
+
+  // Edit / Reassign state (when an employee is on leave)
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<Partial<WorkOrder>>({});
 
   const [form, setForm] = useState({
     clientId: '',
@@ -83,13 +99,24 @@ export default function WorkManagementPage() {
   });
 
   useEffect(() => {
+    const rawEmp = window.localStorage.getItem(EMPLOYEES_KEY);
+    if (rawEmp) {
+      try {
+        const list = JSON.parse(rawEmp) as EmployeeLite[];
+        const names = list.filter((e) => e.isActive !== false).map((e) => e.name);
+        if (names.length > 0) setStaffList(names);
+      } catch {
+        // fallback
+      }
+    }
+
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
       try {
         setWorkOrders(JSON.parse(raw) as WorkOrder[]);
         return;
       } catch {
-        // fallback to seed
+        // fallback
       }
     }
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED_WORK));
@@ -111,7 +138,7 @@ export default function WorkManagementPage() {
       clientId: selectedClient.id,
       clientName: selectedClient.name,
       serviceType: form.serviceType,
-      assignedTo: form.assignedTo.trim() || selectedClient.assignedEmployeeName || 'Unassigned',
+      assignedTo: form.assignedTo || selectedClient.assignedEmployeeName || staffList[0] || 'Unassigned',
       dueDate: form.dueDate,
       priority: form.priority,
       status: 'PENDING',
@@ -128,6 +155,30 @@ export default function WorkManagementPage() {
       priority: 'MEDIUM',
       notes: '',
     });
+  };
+
+  const startEdit = (w: WorkOrder) => {
+    setEditingId(w.id);
+    setEditDraft({ ...w });
+  };
+
+  const saveEdit = () => {
+    if (!editingId) return;
+    saveWorkOrders(
+      workOrders.map((w) =>
+        w.id === editingId
+          ? {
+              ...w,
+              serviceType: editDraft.serviceType || w.serviceType,
+              assignedTo: editDraft.assignedTo || w.assignedTo,
+              dueDate: editDraft.dueDate || w.dueDate,
+              notes: editDraft.notes ?? w.notes,
+            }
+          : w
+      )
+    );
+    setEditingId(null);
+    setEditDraft({});
   };
 
   const updateStatus = (id: string, status: WorkStatus) => {
@@ -165,53 +216,61 @@ export default function WorkManagementPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Work Management</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Work Management</h1>
           <p className="text-sm text-slate-500">
-            Assign ITR, GST, TDS, and Audit tasks to staff and track completion deadlines.
+            Click the Edit icon in front of any client to quickly reassign work if a staff member is on leave.
           </p>
         </div>
         <button
           onClick={() => setShowForm((prev) => !prev)}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700"
+          className="btn-3d inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-medium"
         >
           <Plus className="h-4 w-4" />
           New Work Order
         </button>
       </div>
 
-      {/* Summary Cards */}
+      {/* 3D Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between">
+        <div className="card-3d rounded-2xl p-4 flex items-center justify-between">
           <div>
-            <p className="text-xs uppercase text-slate-500">Pending</p>
+            <p className="text-xs uppercase font-semibold text-slate-500">Pending</p>
             <p className="text-2xl font-bold mt-1">{counts.pending}</p>
           </div>
-          <AlertCircle className="h-6 w-6 text-amber-500" />
+          <AlertCircle className="h-7 w-7 text-amber-500" />
         </div>
-        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between">
+        <div className="card-3d rounded-2xl p-4 flex items-center justify-between">
           <div>
-            <p className="text-xs uppercase text-slate-500">In Progress</p>
+            <p className="text-xs uppercase font-semibold text-slate-500">In Progress</p>
             <p className="text-2xl font-bold mt-1">{counts.inProgress}</p>
           </div>
-          <Clock className="h-6 w-6 text-indigo-500" />
+          <Clock className="h-7 w-7 text-indigo-500" />
         </div>
-        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between">
+        <div className="card-3d rounded-2xl p-4 flex items-center justify-between">
           <div>
-            <p className="text-xs uppercase text-slate-500">Completed</p>
+            <p className="text-xs uppercase font-semibold text-slate-500">Completed</p>
             <p className="text-2xl font-bold mt-1">{counts.completed}</p>
           </div>
-          <CheckCircle2 className="h-6 w-6 text-emerald-500" />
+          <CheckCircle2 className="h-7 w-7 text-emerald-500" />
         </div>
       </div>
 
       {showForm && (
-        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+        <div className="card-3d rounded-2xl p-5 space-y-4">
           <h2 className="text-sm font-semibold">Create Work Order</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <select
               value={form.clientId}
-              onChange={(e) => setForm({ ...form, clientId: e.target.value })}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+              onChange={(e) => {
+                const cid = e.target.value;
+                const found = clients.find((c) => c.id === cid);
+                setForm({
+                  ...form,
+                  clientId: cid,
+                  assignedTo: found?.assignedEmployeeName || form.assignedTo,
+                });
+              }}
+              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
             >
               <option value="">Select Client *</option>
               {clients.map((c) => (
@@ -224,33 +283,36 @@ export default function WorkManagementPage() {
             <select
               value={form.serviceType}
               onChange={(e) => setForm({ ...form, serviceType: e.target.value })}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
             >
               {SERVICE_OPTIONS.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
+                <option key={s} value={s}>{s}</option>
               ))}
             </select>
 
-            <input
-              placeholder="Assigned Staff Name"
+            {/* Assigned Staff Dropdown */}
+            <select
               value={form.assignedTo}
               onChange={(e) => setForm({ ...form, assignedTo: e.target.value })}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
-            />
+              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+            >
+              <option value="">Select Assigned Staff *</option>
+              {staffList.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
 
             <input
               type="date"
               value={form.dueDate}
               onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
             />
 
             <select
               value={form.priority}
               onChange={(e) => setForm({ ...form, priority: e.target.value as WorkPriority })}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
             >
               <option value="HIGH">High Priority</option>
               <option value="MEDIUM">Medium Priority</option>
@@ -261,21 +323,21 @@ export default function WorkManagementPage() {
               placeholder="Notes / Pending Documents"
               value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
             />
           </div>
 
           <div className="flex justify-end gap-2">
             <button
               onClick={() => setShowForm(false)}
-              className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700"
+              className="px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700"
             >
               Cancel
             </button>
             <button
               disabled={!form.clientId}
               onClick={handleAdd}
-              className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+              className="btn-3d px-4 py-1.5 text-sm rounded-xl bg-indigo-600 text-white disabled:opacity-50"
             >
               Save Work Order
             </button>
@@ -283,8 +345,8 @@ export default function WorkManagementPage() {
         </div>
       )}
 
-      {/* Filters & Table */}
-      <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+      {/* Table */}
+      <div className="card-3d rounded-2xl overflow-hidden">
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <div className="relative w-full max-w-sm">
             <Search className="h-4 w-4 text-slate-400 absolute left-3 top-2.5" />
@@ -292,14 +354,14 @@ export default function WorkManagementPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search work code, client, service, or staff..."
-              className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent"
+              className="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent"
             />
           </div>
 
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'ALL' | WorkStatus)}
-            className="text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+            className="text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
           >
             <option value="ALL">All Statuses</option>
             <option value="PENDING">Pending</option>
@@ -311,10 +373,10 @@ export default function WorkManagementPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-xs uppercase text-slate-500 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+              <tr className="text-left text-xs uppercase text-slate-500 bg-slate-50/80 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
                 <th className="px-4 py-3">Work #</th>
-                <th className="px-4 py-3">Client & Service</th>
-                <th className="px-4 py-3">Assigned To</th>
+                <th className="px-4 py-3">Edit / Client &amp; Service</th>
+                <th className="px-4 py-3">Assigned Staff</th>
                 <th className="px-4 py-3">Due Date</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Action</th>
@@ -324,42 +386,130 @@ export default function WorkManagementPage() {
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                    No work orders found. Click &quot;New Work Order&quot; to create one.
+                    No work orders found.
                   </td>
                 </tr>
               ) : (
-                filtered.map((w) => (
-                  <tr key={w.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td className="px-4 py-3 font-mono text-xs text-slate-500">{w.workCode}</td>
-                    <td className="px-4 py-3">
-                      <p className="font-medium">{w.clientName}</p>
-                      <p className="text-xs text-slate-500">{w.serviceType}</p>
-                      {w.notes && <p className="text-xs text-slate-400 mt-0.5">{w.notes}</p>}
-                    </td>
-                    <td className="px-4 py-3">{w.assignedTo}</td>
-                    <td className="px-4 py-3 text-xs">{formatISTDate(w.dueDate)}</td>
-                    <td className="px-4 py-3">
-                      <select
-                        value={w.status}
-                        onChange={(e) => updateStatus(w.id, e.target.value as WorkStatus)}
-                        className="text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1"
-                      >
-                        <option value="PENDING">Pending</option>
-                        <option value="IN_PROGRESS">In Progress</option>
-                        <option value="COMPLETED">Completed</option>
-                      </select>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        onClick={() => deleteWork(w.id)}
-                        title="Delete"
-                        className="p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                filtered.map((w) => {
+                  const isEditing = editingId === w.id;
+                  return (
+                    <tr key={w.id} className="hover:bg-indigo-50/30 dark:hover:bg-slate-800/40">
+                      <td className="px-4 py-3 font-mono text-xs text-slate-500">{w.workCode}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-start gap-2.5">
+                          {/* Edit button right in front of Client Name */}
+                          {!isEditing ? (
+                            <button
+                              onClick={() => startEdit(w)}
+                              title="Edit / Reassign Staff (if on leave)"
+                              className="mt-0.5 p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 hover:bg-indigo-100 shrink-0"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          ) : (
+                            <div className="flex items-center gap-1 mt-0.5 shrink-0">
+                              <button
+                                onClick={saveEdit}
+                                title="Save changes"
+                                className="p-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                onClick={() => setEditingId(null)}
+                                title="Cancel"
+                                className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
+
+                          <div className="space-y-1 flex-1">
+                            <p className="font-semibold">{w.clientName}</p>
+                            {isEditing ? (
+                              <div className="space-y-1.5">
+                                <select
+                                  value={editDraft.serviceType || w.serviceType}
+                                  onChange={(e) => setEditDraft({ ...editDraft, serviceType: e.target.value })}
+                                  className="w-full text-xs rounded-lg border border-indigo-400 bg-white dark:bg-slate-800 px-2 py-1"
+                                >
+                                  {SERVICE_OPTIONS.map((s) => (
+                                    <option key={s} value={s}>{s}</option>
+                                  ))}
+                                </select>
+                                <input
+                                  value={editDraft.notes ?? w.notes}
+                                  onChange={(e) => setEditDraft({ ...editDraft, notes: e.target.value })}
+                                  placeholder="Handover note / remarks..."
+                                  className="w-full text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-2 py-1"
+                                />
+                              </div>
+                            ) : (
+                              <>
+                                <p className="text-xs text-slate-500">{w.serviceType}</p>
+                                {w.notes && <p className="text-xs text-slate-400">{w.notes}</p>}
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="px-4 py-3">
+                        {isEditing ? (
+                          <select
+                            value={editDraft.assignedTo || w.assignedTo}
+                            onChange={(e) => setEditDraft({ ...editDraft, assignedTo: e.target.value })}
+                            className="text-xs rounded-lg border-2 border-indigo-500 bg-white dark:bg-slate-800 px-2.5 py-1.5 font-medium"
+                          >
+                            {Array.from(new Set([...staffList, w.assignedTo].filter(Boolean))).map((s) => (
+                              <option key={s} value={s}>{s}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="inline-flex px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-medium">
+                            {w.assignedTo}
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3 text-xs">
+                        {isEditing ? (
+                          <input
+                            type="date"
+                            value={editDraft.dueDate || w.dueDate}
+                            onChange={(e) => setEditDraft({ ...editDraft, dueDate: e.target.value })}
+                            className="text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-2 py-1"
+                          />
+                        ) : (
+                          formatISTDate(w.dueDate)
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3">
+                        <select
+                          value={w.status}
+                          onChange={(e) => updateStatus(w.id, e.target.value as WorkStatus)}
+                          className="text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1"
+                        >
+                          <option value="PENDING">Pending</option>
+                          <option value="IN_PROGRESS">In Progress</option>
+                          <option value="COMPLETED">Completed</option>
+                        </select>
+                      </td>
+
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          onClick={() => deleteWork(w.id)}
+                          title="Delete"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
