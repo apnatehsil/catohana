@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx';
 import {
   Upload, Download, Plus, Search, Trash2, FileSpreadsheet, CheckCircle2,
   ChevronDown, ChevronRight, MessageCircle, RotateCcw, CalendarClock, UserCheck,
+  Pencil, FolderOpen, FolderPlus, X, FileText, HardDrive,
 } from 'lucide-react';
 import { api, StoredClient } from '@/lib/api-client';
 import { formatINR } from '@/lib/formatters';
@@ -33,6 +34,20 @@ interface FirmProfileLite {
   phone?: string;
 }
 
+// Minimal types for Chrome/Edge File System Access API
+interface FsFileHandleLite {
+  kind: 'file';
+  name: string;
+  getFile: () => Promise<File>;
+}
+
+interface FsDirHandleLite {
+  kind: 'directory';
+  name: string;
+  values: () => AsyncIterable<FsFileHandleLite | FsDirHandleLite>;
+  getDirectoryHandle: (name: string, options?: { create?: boolean }) => Promise<FsDirHandleLite>;
+}
+
 const CLIENTS_KEY = 'catohana_clients_v1';
 const EMPLOYEES_KEY = 'catohana_employees_v1';
 const SERVICES_KEY = 'catohana_client_services_v1';
@@ -54,6 +69,10 @@ const VALID_CATEGORIES: ClientCategory[] = [
   'INDIVIDUAL', 'PROPRIETORSHIP', 'PARTNERSHIP', 'LLP',
   'PRIVATE_LIMITED', 'PUBLIC_LIMITED', 'TRUST_SOCIETY', 'OTHER',
 ];
+
+function sanitizeFolderName(name: string): string {
+  return name.replace(/[<>:"/\\|?*]/g, '_').trim();
+}
 
 function pickValue(row: Record<string, unknown>, keys: string[]): string {
   const normalizedEntries = Object.entries(row).map(([k, v]) => [
@@ -94,6 +113,18 @@ export default function ClientsPage() {
   const [showAddForm, setShowAddForm] = useState(false);
   const [expandedClientId, setExpandedClientId] = useState<string | null>(null);
 
+  // Edit Client Modal state
+  const [editingClient, setEditingClient] = useState<StoredClient | null>(null);
+
+  // PC Local Folder state (Chrome/Edge File System Access API)
+  const [rootDirHandle, setRootDirHandle] = useState<FsDirHandleLite | null>(null);
+  const [folderModal, setFolderModal] = useState<{
+    client: StoredClient;
+    folderName: string;
+    exists: boolean;
+    files: { name: string; handle: FsFileHandleLite }[];
+  } | null>(null);
+
   const [staffList, setStaffList] = useState<string[]>(DEFAULT_STAFF);
   const [serviceMap, setServiceMap] = useState<Record<string, ClientServiceDue>>({});
   const [firmProfile, setFirmProfile] = useState<FirmProfileLite>({ firmName: 'CA TOHANA', upiId: '' });
@@ -116,7 +147,6 @@ export default function ClientsPage() {
   });
 
   useEffect(() => {
-    // Load staff dropdown from Employees tab
     const rawEmp = window.localStorage.getItem(EMPLOYEES_KEY);
     if (rawEmp) {
       try {
@@ -128,7 +158,6 @@ export default function ClientsPage() {
       }
     }
 
-    // Load per-client service due dates
     const rawSrv = window.localStorage.getItem(SERVICES_KEY);
     if (rawSrv) {
       try {
@@ -138,7 +167,6 @@ export default function ClientsPage() {
       }
     }
 
-    // Load firm profile for WhatsApp + UPI link
     const rawProf = window.localStorage.getItem(PROFILE_KEY);
     if (rawProf) {
       try {
@@ -149,7 +177,6 @@ export default function ClientsPage() {
     }
   }, []);
 
-  // Countdown timer for 30-second restore
   useEffect(() => {
     if (!deletedItem || restoreSeconds <= 0) {
       if (restoreSeconds <= 0 && deletedItem) setDeletedItem(null);
@@ -176,6 +203,80 @@ export default function ClientsPage() {
     window.localStorage.setItem(CLIENTS_KEY, JSON.stringify(next));
     queryClient.invalidateQueries({ queryKey: ['clients'] });
     queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  };
+
+  // Connect Master Client Folder on PC
+  const connectMasterFolder = async (): Promise<FsDirHandleLite | null> => {
+    const picker = (window as unknown as { showDirectoryPicker?: (opts?: { mode?: string }) => Promise<FsDirHandleLite> })
+      .showDirectoryPicker;
+    if (!picker) {
+      setErrorMsg('PC Folder access requires Google Chrome or Microsoft Edge on desktop.');
+      return null;
+    }
+    try {
+      const handle = await picker({ mode: 'readwrite' });
+      setRootDirHandle(handle);
+      setStatusMsg(`Connected PC Master Folder: "${handle.name}"`);
+      return handle;
+    } catch {
+      return null;
+    }
+  };
+
+  const openClientFolder = async (client: StoredClient) => {
+    setErrorMsg(null);
+    let dir = rootDirHandle;
+    if (!dir) {
+      dir = await connectMasterFolder();
+      if (!dir) return;
+    }
+
+    const folderName = sanitizeFolderName(client.name);
+    try {
+      const subDir = await dir.getDirectoryHandle(folderName, { create: false });
+      const files: { name: string; handle: FsFileHandleLite }[] = [];
+      for await (const entry of subDir.values()) {
+        if (entry.kind === 'file') {
+          files.push({ name: entry.name, handle: entry });
+        }
+      }
+      setFolderModal({ client, folderName, exists: true, files });
+    } catch {
+      setFolderModal({ client, folderName, exists: false, files: [] });
+    }
+  };
+
+  const createClientFolderOnPC = async () => {
+    if (!folderModal || !rootDirHandle) return;
+    try {
+      await rootDirHandle.getDirectoryHandle(folderModal.folderName, { create: true });
+      setFolderModal({ ...folderModal, exists: true, files: [] });
+      setStatusMsg(`Created folder "${folderModal.folderName}" inside "${rootDirHandle.name}" on your PC.`);
+    } catch {
+      setErrorMsg('Could not create folder. Please grant write permission when prompted by Chrome.');
+    }
+  };
+
+  const previewLocalFile = async (fileHandle: FsFileHandleLite) => {
+    const file = await fileHandle.getFile();
+    const url = URL.createObjectURL(file);
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleSaveEditedClient = () => {
+    if (!editingClient) return;
+    const next = clients.map((c) =>
+      c.id === editingClient.id
+        ? {
+            ...editingClient,
+            outstandingAmount: Number(editingClient.outstandingAmount || 0).toFixed(2),
+            advanceBalance: Number(editingClient.advanceBalance || 0).toFixed(2),
+          }
+        : c
+    );
+    persistClientsDirect(next);
+    setStatusMsg(`Updated details for "${editingClient.name}".`);
+    setEditingClient(null);
   };
 
   const handleAssignEmployee = (clientId: string, employeeName: string) => {
@@ -214,50 +315,42 @@ export default function ClientsPage() {
   const sendWhatsAppReminder = (c: StoredClient) => {
     const digits = (c.mobile || '').replace(/\D/g, '');
     if (digits.length < 10) {
-      setErrorMsg(`Valid 10-digit mobile number is missing for ${c.name}.`);
+      setErrorMsg(`Valid 10-digit mobile number is missing for ${c.name}. Click Edit to fix it.`);
       return;
     }
     const phone = digits.length === 10 ? `91${digits}` : digits;
     const amountNum = Number(c.outstandingAmount || 0);
     const firmName = firmProfile.firmName || 'CA TOHANA';
-    const upiId = firmProfile.upiId?.trim() || 'your-upi-id@upi';
+    const upiId = firmProfile.upiId?.trim() || '';
 
-    const upiParams = new URLSearchParams({
-      pa: upiId,
-      pn: firmName,
-      cu: 'INR',
-      tn: `Fees-${c.clientCode}`,
+    const payParams = new URLSearchParams({
+      f: firmName,
+      n: c.name,
+      c: c.clientCode,
     });
-    if (amountNum > 0) upiParams.set('am', amountNum.toFixed(2));
+    if (amountNum > 0) payParams.set('a', amountNum.toFixed(2));
+    if (upiId) payParams.set('u', upiId);
 
-    const upiLink = `upi://pay?${upiParams.toString()}`;
-    const gpayLink = `tez://upi/pay?${upiParams.toString()}`;
-    const phonepeLink = `phonepe://pay?${upiParams.toString()}`;
-    const paytmLink = `paytmmp://pay?${upiParams.toString()}`;
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://catohana.com';
+    const cleanPayLink = `${origin}/pay?${payParams.toString()}`;
 
-    const amountLine =
-      amountNum > 0
-        ? `Pending Professional Fees: *${formatINR(amountNum)}*`
-        : `This is a friendly reminder regarding your account with *${firmName}*.`;
-
-    const msg = [
+    const lines = [
       `Dear *${c.primaryContactName || c.name}* (${c.name}),`,
       ``,
       `Greetings from *${firmName}*.`,
-      amountLine,
+      amountNum > 0
+        ? `Your pending professional fees: *${formatINR(amountNum)}*`
+        : `This is a friendly payment reminder regarding your account with *${firmName}*.`,
       ``,
-      `*Pay Directly via Any UPI App:*`,
-      `UPI ID: *${upiId}*`,
-      `Direct UPI Link: ${upiLink}`,
-      `Google Pay: ${gpayLink}`,
-      `PhonePe: ${phonepeLink}`,
-      `Paytm: ${paytmLink}`,
+      `*Pay Instantly (GPay / PhonePe / Paytm / QR):*`,
+      cleanPayLink,
+      upiId ? `UPI ID: *${upiId}*` : '',
       ``,
-      `After payment, please share the screenshot for your official fee receipt.`,
+      `Please share the payment screenshot for your official fee receipt.`,
       `Thank you!`,
-    ].join('\n');
+    ].filter((line, i, arr) => !(line === '' && arr[i - 1] === ''));
 
-    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(lines.join('\n'))}`, '_blank', 'noopener,noreferrer');
   };
 
   const importMutation = useMutation({
@@ -442,15 +535,180 @@ export default function ClientsPage() {
         </div>
       )}
 
+      {/* Edit Client Modal */}
+      {editingClient && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="card-3d rounded-2xl w-full max-w-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h2 className="text-lg font-bold">Edit Client Details</h2>
+              <button onClick={() => setEditingClient(null)} className="p-1 text-slate-400 hover:text-slate-600">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium mb-1">Client / Firm Name</label>
+                <input
+                  value={editingClient.name}
+                  onChange={(e) => setEditingClient({ ...editingClient, name: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Contact Person</label>
+                <input
+                  value={editingClient.primaryContactName}
+                  onChange={(e) => setEditingClient({ ...editingClient, primaryContactName: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Mobile Number (WhatsApp)</label>
+                <input
+                  value={editingClient.mobile}
+                  onChange={(e) => setEditingClient({ ...editingClient, mobile: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Email</label>
+                <input
+                  value={editingClient.email || ''}
+                  onChange={(e) => setEditingClient({ ...editingClient, email: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">GSTIN</label>
+                <input
+                  value={editingClient.gstin || ''}
+                  onChange={(e) => setEditingClient({ ...editingClient, gstin: e.target.value.toUpperCase() })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">PAN Number</label>
+                <input
+                  value={editingClient.pan || ''}
+                  onChange={(e) => setEditingClient({ ...editingClient, pan: e.target.value.toUpperCase() })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Outstanding Amount (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={editingClient.outstandingAmount}
+                  onChange={(e) => setEditingClient({ ...editingClient, outstandingAmount: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Advance Balance (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={editingClient.advanceBalance}
+                  onChange={(e) => setEditingClient({ ...editingClient, advanceBalance: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                onClick={() => setEditingClient(null)}
+                className="px-4 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSaveEditedClient}
+                className="btn-3d px-5 py-2 text-sm rounded-xl bg-indigo-600 text-white font-medium"
+              >
+                Save Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PC Client Folder Modal */}
+      {folderModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="card-3d rounded-2xl w-full max-w-lg p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <FolderOpen className="h-5 w-5 text-amber-500" />
+                <div>
+                  <h2 className="text-base font-bold">{folderModal.client.name}</h2>
+                  <p className="text-xs text-slate-500">
+                    PC Folder: {rootDirHandle?.name} / {folderModal.folderName}
+                  </p>
+                </div>
+              </div>
+              <button onClick={() => setFolderModal(null)} className="p-1 text-slate-400 hover:text-slate-600">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {!folderModal.exists ? (
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 p-4 text-center space-y-3">
+                <p className="text-sm text-amber-800 dark:text-amber-200">
+                  No folder named <strong>{folderModal.folderName}</strong> exists yet in <strong>{rootDirHandle?.name}</strong>.
+                </p>
+                <button
+                  onClick={createClientFolderOnPC}
+                  className="btn-3d-emerald inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-medium"
+                >
+                  <FolderPlus className="h-4 w-4" />
+                  Create Client Folder on PC
+                </button>
+              </div>
+            ) : folderModal.files.length === 0 ? (
+              <p className="text-sm text-slate-500 text-center py-6">
+                Folder exists on your PC, but it is currently empty.
+              </p>
+            ) : (
+              <div className="max-h-72 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl">
+                {folderModal.files.map((f) => (
+                  <button
+                    key={f.name}
+                    onClick={() => previewLocalFile(f.handle)}
+                    className="w-full px-4 py-2.5 flex items-center justify-between text-left text-sm hover:bg-indigo-50/50 dark:hover:bg-slate-800/60"
+                  >
+                    <span className="flex items-center gap-2 truncate">
+                      <FileText className="h-4 w-4 text-indigo-500 shrink-0" />
+                      <span className="truncate">{f.name}</span>
+                    </span>
+                    <span className="text-xs text-indigo-600 font-medium shrink-0 ml-2">Open</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Client Database</h1>
           <p className="text-sm text-slate-500">
-            Click any client name to view &amp; edit ITR, GST, Advance Tax &amp; Audit due dates.
+            Click any client name for service due dates, folder icon for PC files, or Edit to update details.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={connectMasterFolder}
+            className="card-3d inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium"
+          >
+            <HardDrive className={`h-4 w-4 ${rootDirHandle ? 'text-emerald-600' : 'text-amber-500'}`} />
+            {rootDirHandle ? `PC Folder: ${rootDirHandle.name}` : 'Connect PC Folder'}
+          </button>
+
           <button
             onClick={downloadTemplate}
             className="card-3d inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium"
@@ -618,11 +876,11 @@ export default function ClientsPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs uppercase text-slate-500 bg-slate-50/80 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
-                <th className="px-4 py-3">Client / Firm (Click to Expand)</th>
+                <th className="px-4 py-3">Client / Folder</th>
                 <th className="px-4 py-3">Handled By</th>
-                <th className="px-4 py-3">Contact &amp; GSTIN</th>
+                <th className="px-4 py-3">Contact &amp; GSTIN/PAN</th>
                 <th className="px-4 py-3 text-right">Outstanding</th>
-                <th className="px-4 py-3 text-right">Reminder &amp; Action</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -646,24 +904,34 @@ export default function ClientsPage() {
                     <React.Fragment key={c.id}>
                       <tr className="hover:bg-indigo-50/40 dark:hover:bg-slate-800/40 transition-colors">
                         <td className="px-4 py-3">
-                          <button
-                            onClick={() => setExpandedClientId(isExpanded ? null : c.id)}
-                            className="flex items-start gap-2 text-left group"
-                          >
-                            {isExpanded ? (
-                              <ChevronDown className="h-4 w-4 mt-0.5 text-indigo-600 shrink-0" />
-                            ) : (
-                              <ChevronRight className="h-4 w-4 mt-0.5 text-slate-400 group-hover:text-indigo-600 shrink-0" />
-                            )}
-                            <div>
-                              <p className="font-semibold text-indigo-700 dark:text-indigo-300 group-hover:underline">
-                                {c.name}
-                              </p>
-                              <p className="text-xs text-slate-500">
-                                {c.clientCode} • {c.category.replace('_', ' ')}
-                              </p>
-                            </div>
-                          </button>
+                          <div className="flex items-start gap-2">
+                            <button
+                              onClick={() => openClientFolder(c)}
+                              title="Open / Create Client Folder on PC"
+                              className="mt-0.5 p-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-600 hover:bg-amber-100 shrink-0"
+                            >
+                              <FolderOpen className="h-4 w-4" />
+                            </button>
+
+                            <button
+                              onClick={() => setExpandedClientId(isExpanded ? null : c.id)}
+                              className="flex items-start gap-1.5 text-left group"
+                            >
+                              {isExpanded ? (
+                                <ChevronDown className="h-4 w-4 mt-0.5 text-indigo-600 shrink-0" />
+                              ) : (
+                                <ChevronRight className="h-4 w-4 mt-0.5 text-slate-400 group-hover:text-indigo-600 shrink-0" />
+                              )}
+                              <div>
+                                <p className="font-semibold text-indigo-700 dark:text-indigo-300 group-hover:underline">
+                                  {c.name}
+                                </p>
+                                <p className="text-xs text-slate-500">
+                                  {c.clientCode} • {c.category.replace('_', ' ')}
+                                </p>
+                              </div>
+                            </button>
+                          </div>
                         </td>
 
                         <td className="px-4 py-3">
@@ -687,7 +955,11 @@ export default function ClientsPage() {
                         <td className="px-4 py-3 text-xs">
                           <p className="font-medium text-slate-700 dark:text-slate-200">{c.primaryContactName}</p>
                           <p className="text-slate-500">{c.mobile}</p>
-                          {c.gstin && <p className="font-mono text-[11px] text-slate-400">{c.gstin}</p>}
+                          {(c.gstin || c.pan) && (
+                            <p className="font-mono text-[11px] text-slate-400">
+                              {c.gstin || '—'} {c.pan ? `| ${c.pan}` : ''}
+                            </p>
+                          )}
                         </td>
 
                         <td className="px-4 py-3 text-right">
@@ -698,11 +970,18 @@ export default function ClientsPage() {
                         </td>
 
                         <td className="px-4 py-3 text-right">
-                          <div className="inline-flex items-center gap-2">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              onClick={() => setEditingClient({ ...c })}
+                              title="Edit Mobile, GSTIN, PAN, Outstanding"
+                              className="p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 hover:bg-indigo-100"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
                             <button
                               onClick={() => sendWhatsAppReminder(c)}
-                              title="Send WhatsApp Payment Reminder with UPI Link"
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium shadow-sm"
+                              title="Send Clean WhatsApp Payment Reminder"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium shadow-sm"
                             >
                               <MessageCircle className="h-3.5 w-3.5" />
                               Remind
