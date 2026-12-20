@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.62.0",
+    "firebase": "^13.5.1",
     "lucide-react": "^0.468.0",
     "next": "latest",
     "react": "^19.0.0",
