@@ -135,43 +135,63 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* KPI Cards */}
+      {/* Clickable KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="card-3d rounded-2xl p-5 flex items-center justify-between">
+        <Link
+          href="/clients"
+          className="card-3d rounded-2xl p-5 flex items-center justify-between cursor-pointer group"
+        >
           <div>
-            <p className="text-xs uppercase font-semibold text-slate-500">Active Clients</p>
+            <p className="text-xs uppercase font-semibold text-slate-500 group-hover:text-indigo-600">
+              Active Clients
+            </p>
             <p className="text-2xl font-bold mt-1">{data.clients.active}</p>
           </div>
           <Users className="h-7 w-7 text-indigo-500" />
-        </div>
+        </Link>
 
-        <div className="card-3d rounded-2xl p-5 flex items-center justify-between">
+        <Link
+          href="/work"
+          className="card-3d rounded-2xl p-5 flex items-center justify-between cursor-pointer group"
+        >
           <div>
-            <p className="text-xs uppercase font-semibold text-slate-500">Pending Work</p>
+            <p className="text-xs uppercase font-semibold text-slate-500 group-hover:text-amber-600">
+              Pending Work
+            </p>
             <p className="text-2xl font-bold mt-1 text-amber-600">{pendingWork.length}</p>
           </div>
           <Briefcase className="h-7 w-7 text-amber-500" />
-        </div>
+        </Link>
 
-        <div className="card-3d rounded-2xl p-5 flex items-center justify-between">
+        <Link
+          href="/payments"
+          className="card-3d rounded-2xl p-5 flex items-center justify-between cursor-pointer group"
+        >
           <div>
-            <p className="text-xs uppercase font-semibold text-slate-500">Total Collected</p>
+            <p className="text-xs uppercase font-semibold text-slate-500 group-hover:text-emerald-600">
+              Total Collected
+            </p>
             <p className="text-2xl font-bold mt-1 text-emerald-600">
               {formatINR(data.finance.totalCollected)}
             </p>
           </div>
           <IndianRupee className="h-7 w-7 text-emerald-500" />
-        </div>
+        </Link>
 
-        <div className="card-3d rounded-2xl p-5 flex items-center justify-between">
+        <Link
+          href="/reports"
+          className="card-3d rounded-2xl p-5 flex items-center justify-between cursor-pointer group"
+        >
           <div>
-            <p className="text-xs uppercase font-semibold text-slate-500">Total Outstanding</p>
+            <p className="text-xs uppercase font-semibold text-slate-500 group-hover:text-rose-600">
+              Total Outstanding
+            </p>
             <p className="text-2xl font-bold mt-1 text-rose-600">
               {formatINR(data.finance.totalOutstanding)}
             </p>
           </div>
           <AlertTriangle className="h-7 w-7 text-rose-500" />
-        </div>
+        </Link>
       </div>
 
       {/* Pending Client Work & Direct Portal Links */}
