@@ -3,12 +3,14 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   LayoutDashboard, Users, Briefcase, CreditCard, FileText,
   CalendarClock, FolderLock, UserCog, Receipt, BarChart3,
   Settings, Menu, X, Sun, Moon, LogIn, LogOut, Lock, User,
-  Eye, EyeOff, Globe, ArrowLeft,
+  Eye, EyeOff, Globe, ArrowLeft, Cloud,
 } from 'lucide-react';
+import { db, startFirebaseSync } from '@/lib/firebase';
 
 const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -74,6 +76,7 @@ function CaLogoIcon() {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const queryClient = useQueryClient();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
   const [fy, setFy] = useState('FY 2026-27');
@@ -85,6 +88,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [loginPass, setLoginPass] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+
+  // Sync trigger counter for re-rendering child pages when remote Firestore data arrives
+  const [syncVersion, setSyncVersion] = useState(0);
+  const isCloudConnected = Boolean(db);
 
   // Public Website, Employee Portal, and Client Payment pages do not require Admin Login
   const isStandalonePage =
@@ -99,9 +106,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setAuthChecked(true);
   }, []);
 
+  // Start real-time Firebase sync for all pages (Admin, Employee Portal, Public Website)
+  useEffect(() => {
+    const stopSync = startFirebaseSync(() => {
+      queryClient.invalidateQueries();
+      setSyncVersion((v) => v + 1);
+    });
+    return () => stopSync();
+  }, [queryClient]);
+
   if (isStandalonePage) {
     return (
-      <div className="min-h-screen text-slate-900 dark:text-slate-100">
+      <div key={syncVersion} className="min-h-screen text-slate-900 dark:text-slate-100">
         {children}
       </div>
     );
@@ -308,6 +324,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
 
           <div className="ml-auto flex items-center gap-2.5">
+            {isCloudConnected && (
+              <span
+                title="Connected to Firebase Cloud Sync"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+              >
+                <Cloud className="h-3.5 w-3.5" />
+                Cloud Sync Live
+              </span>
+            )}
+
             <select
               value={fy}
               onChange={(e) => setFy(e.target.value)}
@@ -337,7 +363,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="p-4 lg:p-6 flex-1">{children}</main>
+        <main key={syncVersion} className="p-4 lg:p-6 flex-1">
+          {children}
+        </main>
       </div>
     </div>
   );
