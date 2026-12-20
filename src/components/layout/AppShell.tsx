@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard, Users, Briefcase, CreditCard, FileText,
   CalendarClock, FolderLock, UserCog, Receipt, BarChart3,
-  Settings, Menu, X, Sun, Moon, Building2,
+  Settings, Menu, X, Sun, Moon,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
@@ -22,6 +22,48 @@ const NAV_ITEMS = [
   { href: '/reports', label: 'Reports', icon: BarChart3 },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
+
+function CaLogoIcon() {
+  return (
+    <div className="h-10 w-10 rounded-xl bg-white border border-slate-200 dark:border-slate-700 flex items-center justify-center shadow-[0_4px_0_#1e3a8a,0_8px_16px_rgba(30,58,138,0.22)] shrink-0 overflow-hidden">
+      <svg
+        viewBox="0 0 64 64"
+        className="h-9 w-9"
+        aria-label="CA India Logo"
+        role="img"
+      >
+        {/* CA Letters in ICAI Royal Blue */}
+        <text
+          x="7"
+          y="39"
+          fontFamily="Arial, Helvetica, sans-serif"
+          fontWeight="900"
+          fontSize="30"
+          fill="#1B4F9C"
+          letterSpacing="-1"
+        >
+          CA
+        </text>
+        {/* Tricolor / Green Upside-Down Tick Accent */}
+        <path
+          d="M12 46 L27 53 L54 38"
+          fill="none"
+          stroke="#138808"
+          strokeWidth="5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M42 44.5 L54 38"
+          fill="none"
+          stroke="#FF9933"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+      </svg>
+    </div>
+  );
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -45,11 +87,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         <div className="h-16 flex items-center justify-between px-4 border-b border-slate-200/80 dark:border-slate-800">
           <div className="flex items-center gap-2.5 font-bold tracking-tight text-slate-900 dark:text-white">
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 text-white flex items-center justify-center shadow-[0_4px_0_#312e81,0_8px_16px_rgba(79,70,229,0.35)]">
-              <Building2 className="h-5 w-5" />
-            </div>
+            <CaLogoIcon />
             <div>
-              <span className="block leading-none">CA TOHANA</span>
+              <span className="block leading-none text-base">C.A. TOHANA</span>
               <span className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400">
                 Chartered Accountants
               </span>
