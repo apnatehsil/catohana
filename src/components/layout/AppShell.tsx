@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard, Users, Briefcase, CreditCard, FileText,
   CalendarClock, FolderLock, UserCog, Receipt, BarChart3,
-  Settings, Menu, X, Sun, Moon,
+  Settings, Menu, X, Sun, Moon, LogIn,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
@@ -32,7 +32,6 @@ function CaLogoIcon() {
         aria-label="CA India Logo"
         role="img"
       >
-        {/* CA Letters in ICAI Royal Blue */}
         <text
           x="7"
           y="39"
@@ -44,7 +43,6 @@ function CaLogoIcon() {
         >
           CA
         </text>
-        {/* Tricolor / Green Upside-Down Tick Accent */}
         <path
           d="M12 46 L27 53 L54 38"
           fill="none"
@@ -71,6 +69,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [darkMode, setDarkMode] = useState(false);
   const [fy, setFy] = useState('FY 2026-27');
 
+  // Hide Admin Sidebar on Employee Portal and Client Payment pages
+  const isStandalonePage =
+    pathname.startsWith('/employee-portal') || pathname.startsWith('/pay');
+
+  if (isStandalonePage) {
+    return (
+      <div className="min-h-screen text-slate-900 dark:text-slate-100">
+        {children}
+      </div>
+    );
+  }
+
   const toggleDark = () => {
     setDarkMode((prev) => {
       document.documentElement.classList.toggle('dark', !prev);
@@ -81,17 +91,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen text-slate-900 dark:text-slate-100 flex">
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-40 w-64 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-r border-slate-200/80 dark:border-slate-800 shadow-[6px_0_24px_-8px_rgba(15,23,42,0.12)] transform transition-transform lg:translate-x-0 lg:static ${
+        className={`no-print fixed inset-y-0 left-0 z-40 w-64 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-r border-slate-200/80 dark:border-slate-800 shadow-[6px_0_24px_-8px_rgba(15,23,42,0.12)] transform transition-transform lg:translate-x-0 lg:static flex flex-col ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="h-16 flex items-center justify-between px-4 border-b border-slate-200/80 dark:border-slate-800">
+        <div className="h-16 flex items-center justify-between px-4 border-b border-slate-200/80 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-2.5 font-bold tracking-tight text-slate-900 dark:text-white">
             <CaLogoIcon />
             <div>
               <span className="block leading-none text-base">C.A. TOHANA</span>
               <span className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400">
-                Chartered Accountants
+                Admin Panel
               </span>
             </div>
           </div>
@@ -100,7 +110,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        <nav className="p-3 space-y-1.5 overflow-y-auto h-[calc(100vh-4rem)]">
+        <nav className="p-3 space-y-1.5 overflow-y-auto flex-1">
           {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
             const active = pathname.startsWith(href);
             return (
@@ -120,6 +130,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             );
           })}
         </nav>
+
+        <div className="p-3 border-t border-slate-200/80 dark:border-slate-800">
+          <Link
+            href="/employee-portal"
+            className="flex items-center justify-center gap-2 w-full px-3 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900 text-xs font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition"
+          >
+            <LogIn className="h-4 w-4" />
+            Open Employee Portal
+          </Link>
+        </div>
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
