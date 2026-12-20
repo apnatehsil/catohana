@@ -37,23 +37,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 flex">
+    <div className="min-h-screen text-slate-900 dark:text-slate-100 flex">
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 transform transition-transform lg:translate-x-0 lg:static ${
+        className={`no-print fixed inset-y-0 left-0 z-40 w-64 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-r border-slate-200/80 dark:border-slate-800 shadow-[6px_0_24px_-8px_rgba(15,23,42,0.12)] transform transition-transform lg:translate-x-0 lg:static ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="h-16 flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
-            <Building2 className="h-6 w-6 text-indigo-600" />
-            <span>CA TOHANA</span>
+        <div className="h-16 flex items-center justify-between px-4 border-b border-slate-200/80 dark:border-slate-800">
+          <div className="flex items-center gap-2.5 font-bold tracking-tight text-slate-900 dark:text-white">
+            <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 text-white flex items-center justify-center shadow-[0_4px_0_#312e81,0_8px_16px_rgba(79,70,229,0.35)]">
+              <Building2 className="h-5 w-5" />
+            </div>
+            <div>
+              <span className="block leading-none">CA TOHANA</span>
+              <span className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400">
+                Practice Suite 3D
+              </span>
+            </div>
           </div>
           <button onClick={() => setSidebarOpen(false)} className="lg:hidden p-1">
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <nav className="p-3 space-y-1 overflow-y-auto h-[calc(100vh-4rem)]">
+        <nav className="p-3 space-y-1.5 overflow-y-auto h-[calc(100vh-4rem)]">
           {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
             const active = pathname.startsWith(href);
             return (
@@ -61,10 +68,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={href}
                 href={href}
                 onClick={() => setSidebarOpen(false)}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
                   active
-                    ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                    ? 'bg-gradient-to-r from-indigo-600 to-indigo-500 text-white shadow-[0_4px_0_#3730a3,0_8px_16px_-4px_rgba(79,70,229,0.45)] -translate-y-0.5'
+                    : 'text-slate-600 hover:bg-white hover:shadow-md dark:text-slate-300 dark:hover:bg-slate-800'
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
@@ -76,8 +83,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 flex items-center justify-between sticky top-0 z-30">
-          <button onClick={() => setSidebarOpen(true)} className="lg:hidden p-2 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800">
+        <header className="no-print h-16 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 shadow-[0_4px_20px_-6px_rgba(15,23,42,0.08)] px-4 lg:px-6 flex items-center justify-between sticky top-0 z-30">
+          <button
+            onClick={() => setSidebarOpen(true)}
+            className="lg:hidden p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
             <Menu className="h-5 w-5" />
           </button>
 
@@ -86,7 +96,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               value={fy}
               onChange={(e) => setFy(e.target.value)}
               aria-label="Financial Year"
-              className="text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5"
+              className="text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 shadow-sm"
             >
               <option value="FY 2026-27">FY 2026-27 (Apr–Mar)</option>
               <option value="FY 2025-26">FY 2025-26 (Apr–Mar)</option>
@@ -95,9 +105,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               onClick={toggleDark}
               aria-label="Toggle theme"
-              className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm hover:shadow-md transition"
             >
-              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {darkMode ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-indigo-600" />}
             </button>
           </div>
         </header>
