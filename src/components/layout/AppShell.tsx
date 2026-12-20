@@ -93,12 +93,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [syncVersion, setSyncVersion] = useState(0);
   const isCloudConnected = Boolean(db);
 
+  const cleanPath = (pathname || '').replace(/\/+$/, '') || '/';
+
   // Public Website, Employee Portal, and Client Payment pages do not require Admin Login
   const isStandalonePage =
-    pathname === '/' ||
-    pathname === '' ||
-    pathname.startsWith('/employee-portal') ||
-    pathname.startsWith('/pay');
+    cleanPath === '/' ||
+    cleanPath === '/employee-portal' ||
+    cleanPath.startsWith('/employee-portal/') ||
+    cleanPath === '/pay' ||
+    cleanPath.startsWith('/pay/');
 
   useEffect(() => {
     const active = window.sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true';
@@ -256,7 +259,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen text-slate-900 dark:text-slate-100 flex">
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-40 w-64 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-r border-slate-200/80 dark:border-slate-800 shadow-[6px_0_24px_-8px_rgba(15,23,42,0.12)] transform transition-transform lg:translate-x-0 lg:static flex flex-col ${
+        className={`no-print fixed inset-y-0 left-0 z-40 w-64 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-r border-slate-200/80 dark:border-slate-800 shadow-[6px_0_24px_-8px_rgba(15,23,42,0.12)] transform transition-transform lg:translate-x-0 lg:static flex flex-col shrink-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -277,7 +280,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <nav className="p-3 space-y-1.5 overflow-y-auto flex-1">
           {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
-            const active = pathname.startsWith(href);
+            const active = cleanPath === href || cleanPath.startsWith(`${href}/`);
             return (
               <Link
                 key={href}
