@@ -6,7 +6,7 @@ import * as XLSX from 'xlsx';
 import {
   Upload, Download, Plus, Search, Trash2, FileSpreadsheet, CheckCircle2,
   ChevronDown, ChevronRight, MessageCircle, RotateCcw, CalendarClock, UserCheck,
-  Pencil, FolderOpen, X,
+  Pencil, FolderOpen, FolderCog, X,
 } from 'lucide-react';
 import { api, StoredClient } from '@/lib/api-client';
 import { formatINR } from '@/lib/formatters';
@@ -96,10 +96,8 @@ export default function ClientsPage() {
   const [showAddForm, setShowAddForm] = useState(false);
   const [expandedClientId, setExpandedClientId] = useState<string | null>(null);
 
-  // Edit Client Modal state
   const [editingClient, setEditingClient] = useState<StoredClient | null>(null);
 
-  // Linked Folder state (Google Drive / OneDrive URL or PC folder path)
   const [folderLinks, setFolderLinks] = useState<Record<string, string>>({});
   const [linkFolderClient, setLinkFolderClient] = useState<StoredClient | null>(null);
   const [folderLinkInput, setFolderLinkInput] = useState('');
@@ -108,7 +106,6 @@ export default function ClientsPage() {
   const [serviceMap, setServiceMap] = useState<Record<string, ClientServiceDue>>({});
   const [firmProfile, setFirmProfile] = useState<FirmProfileLite>({ firmName: 'CA TOHANA', upiId: '' });
 
-  // 30-second Undo / Restore state
   const [deletedItem, setDeletedItem] = useState<{ client: StoredClient; index: number } | null>(null);
   const [restoreSeconds, setRestoreSeconds] = useState(0);
 
@@ -193,12 +190,16 @@ export default function ClientsPage() {
     queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   };
 
+  const openChangeFolderModal = (client: StoredClient) => {
+    setLinkFolderClient(client);
+    setFolderLinkInput(folderLinks[client.id] || '');
+  };
+
   const openClientFolder = (client: StoredClient) => {
     setErrorMsg(null);
     const savedLink = folderLinks[client.id]?.trim();
     if (!savedLink) {
-      setLinkFolderClient(client);
-      setFolderLinkInput('');
+      openChangeFolderModal(client);
       return;
     }
 
@@ -217,7 +218,7 @@ export default function ClientsPage() {
     const updated = { ...folderLinks, [linkFolderClient.id]: folderLinkInput.trim() };
     setFolderLinks(updated);
     window.localStorage.setItem(FOLDER_LINKS_KEY, JSON.stringify(updated));
-    setStatusMsg(`Saved folder link for "${linkFolderClient.name}". Click the folder icon anytime to open it.`);
+    setStatusMsg(`Updated folder link for "${linkFolderClient.name}".`);
     setLinkFolderClient(null);
   };
 
@@ -493,18 +494,18 @@ export default function ClientsPage() {
         </div>
       )}
 
-      {/* Link Existing Folder Modal */}
+      {/* Link / Change Existing Folder Modal */}
       {linkFolderClient && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="card-3d rounded-2xl w-full max-w-md p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold">Link Folder — {linkFolderClient.name}</h2>
+              <h2 className="text-base font-bold">Folder Location — {linkFolderClient.name}</h2>
               <button onClick={() => setLinkFolderClient(null)} className="p-1 text-slate-400">
                 <X className="h-5 w-5" />
               </button>
             </div>
             <p className="text-xs text-slate-500">
-              Paste a <strong>Google Drive / OneDrive folder URL</strong> (opens directly in a new tab) or a{' '}
+              Paste a <strong>Google Drive / OneDrive folder URL</strong> (opens automatically in a new tab) or a{' '}
               <strong>PC folder path</strong> like <code>D:\Clients\FirmName</code>.
             </p>
             <input
@@ -524,7 +525,7 @@ export default function ClientsPage() {
                 onClick={saveClientFolderLink}
                 className="btn-3d px-4 py-1.5 text-sm rounded-xl bg-indigo-600 text-white"
               >
-                Save Folder Link
+                Save Folder Location
               </button>
             </div>
           </div>
@@ -648,7 +649,7 @@ export default function ClientsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Client Database</h1>
           <p className="text-sm text-slate-500">
-            Click any client name for service due dates, folder icon to open/link their folder, or Edit to update details.
+            Click any client name for service due dates, folder icon to open, or folder-gear icon to change folder location.
           </p>
         </div>
 
@@ -849,7 +850,7 @@ export default function ClientsPage() {
                     <React.Fragment key={c.id}>
                       <tr className="hover:bg-indigo-50/40 dark:hover:bg-slate-800/40 transition-colors">
                         <td className="px-4 py-3">
-                          <div className="flex items-start gap-2">
+                          <div className="flex items-start gap-1.5">
                             <button
                               onClick={() => openClientFolder(c)}
                               title={hasFolder ? 'Open Linked Folder' : 'Link Existing Client Folder'}
@@ -862,9 +863,19 @@ export default function ClientsPage() {
                               <FolderOpen className="h-4 w-4" />
                             </button>
 
+                            {hasFolder && (
+                              <button
+                                onClick={() => openChangeFolderModal(c)}
+                                title="Change Folder Location"
+                                className="mt-0.5 p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-indigo-600 shrink-0"
+                              >
+                                <FolderCog className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+
                             <button
                               onClick={() => setExpandedClientId(isExpanded ? null : c.id)}
-                              className="flex items-start gap-1.5 text-left group"
+                              className="flex items-start gap-1 text-left group"
                             >
                               {isExpanded ? (
                                 <ChevronDown className="h-4 w-4 mt-0.5 text-indigo-600 shrink-0" />
