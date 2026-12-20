@@ -59,18 +59,6 @@ const SEED_WORK: WorkOrder[] = [
     status: 'IN_PROGRESS',
     notes: 'Purchase register reconciliation pending.',
   },
-  {
-    id: 'wk-2',
-    workCode: 'WK-2026-0002',
-    clientId: 'cl-2',
-    clientName: 'Haryana Cotton & Ginning Mills',
-    serviceType: 'TDS Return (24Q / 26Q)',
-    assignedTo: 'Neha Verma',
-    dueDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
-    priority: 'MEDIUM',
-    status: 'PENDING',
-    notes: 'Challan details requested from client.',
-  },
 ];
 
 export default function WorkManagementPage() {
@@ -85,13 +73,13 @@ export default function WorkManagementPage() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | WorkStatus>('ALL');
   const [showForm, setShowForm] = useState(false);
 
-  // Edit / Reassign state (when an employee is on leave)
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<Partial<WorkOrder>>({});
 
+  // Supports selecting multiple services for the same client at once
+  const [selectedServices, setSelectedServices] = useState<string[]>([SERVICE_OPTIONS[0]]);
   const [form, setForm] = useState({
     clientId: '',
-    serviceType: SERVICE_OPTIONS[0],
     assignedTo: '',
     dueDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
     priority: 'MEDIUM' as WorkPriority,
@@ -128,28 +116,35 @@ export default function WorkManagementPage() {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   };
 
+  const toggleService = (service: string) => {
+    setSelectedServices((prev) =>
+      prev.includes(service) ? prev.filter((s) => s !== service) : [...prev, service]
+    );
+  };
+
   const handleAdd = () => {
     const selectedClient = clients.find((c) => c.id === form.clientId);
-    if (!selectedClient) return;
+    if (!selectedClient || selectedServices.length === 0) return;
 
-    const newOrder: WorkOrder = {
-      id: `wk-${Date.now()}`,
-      workCode: `WK-2026-${String(workOrders.length + 1).padStart(4, '0')}`,
+    const now = Date.now();
+    const created: WorkOrder[] = selectedServices.map((srv, idx) => ({
+      id: `wk-${now}-${idx}`,
+      workCode: `WK-2026-${String(workOrders.length + idx + 1).padStart(4, '0')}`,
       clientId: selectedClient.id,
       clientName: selectedClient.name,
-      serviceType: form.serviceType,
+      serviceType: srv,
       assignedTo: form.assignedTo || selectedClient.assignedEmployeeName || staffList[0] || 'Unassigned',
       dueDate: form.dueDate,
       priority: form.priority,
       status: 'PENDING',
       notes: form.notes.trim(),
-    };
+    }));
 
-    saveWorkOrders([newOrder, ...workOrders]);
+    saveWorkOrders([...created, ...workOrders]);
     setShowForm(false);
+    setSelectedServices([SERVICE_OPTIONS[0]]);
     setForm({
       clientId: '',
-      serviceType: SERVICE_OPTIONS[0],
       assignedTo: '',
       dueDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
       priority: 'MEDIUM',
@@ -218,7 +213,7 @@ export default function WorkManagementPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Work Management</h1>
           <p className="text-sm text-slate-500">
-            Click the Edit icon in front of any client to quickly reassign work if a staff member is on leave.
+            Select 1 or multiple services for a client, or click Edit in front of a client to reassign staff.
           </p>
         </div>
         <button
@@ -230,7 +225,7 @@ export default function WorkManagementPage() {
         </button>
       </div>
 
-      {/* 3D Summary Cards */}
+      {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="card-3d rounded-2xl p-4 flex items-center justify-between">
           <div>
@@ -257,7 +252,7 @@ export default function WorkManagementPage() {
 
       {showForm && (
         <div className="card-3d rounded-2xl p-5 space-y-4">
-          <h2 className="text-sm font-semibold">Create Work Order</h2>
+          <h2 className="text-sm font-semibold">Create Work Order (Select 1 or More Services)</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <select
               value={form.clientId}
@@ -281,17 +276,6 @@ export default function WorkManagementPage() {
             </select>
 
             <select
-              value={form.serviceType}
-              onChange={(e) => setForm({ ...form, serviceType: e.target.value })}
-              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-            >
-              {SERVICE_OPTIONS.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
-
-            {/* Assigned Staff Dropdown */}
-            <select
               value={form.assignedTo}
               onChange={(e) => setForm({ ...form, assignedTo: e.target.value })}
               className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
@@ -308,7 +292,36 @@ export default function WorkManagementPage() {
               onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
               className="rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
             />
+          </div>
 
+          {/* Multi-Service Checkboxes */}
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-slate-500">
+              Select Services ({selectedServices.length} selected):
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {SERVICE_OPTIONS.map((srv) => {
+                const active = selectedServices.includes(srv);
+                return (
+                  <button
+                    type="button"
+                    key={srv}
+                    onClick={() => toggleService(srv)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
+                      active
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                        : 'border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {active ? '✓ ' : '+ '}
+                    {srv}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <select
               value={form.priority}
               onChange={(e) => setForm({ ...form, priority: e.target.value as WorkPriority })}
@@ -323,7 +336,7 @@ export default function WorkManagementPage() {
               placeholder="Notes / Pending Documents"
               value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+              className="md:col-span-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
             />
           </div>
 
@@ -335,11 +348,11 @@ export default function WorkManagementPage() {
               Cancel
             </button>
             <button
-              disabled={!form.clientId}
+              disabled={!form.clientId || selectedServices.length === 0}
               onClick={handleAdd}
               className="btn-3d px-4 py-1.5 text-sm rounded-xl bg-indigo-600 text-white disabled:opacity-50"
             >
-              Save Work Order
+              Save {selectedServices.length > 1 ? `${selectedServices.length} Work Orders` : 'Work Order'}
             </button>
           </div>
         </div>
@@ -397,7 +410,6 @@ export default function WorkManagementPage() {
                       <td className="px-4 py-3 font-mono text-xs text-slate-500">{w.workCode}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-start gap-2.5">
-                          {/* Edit button right in front of Client Name */}
                           {!isEditing ? (
                             <button
                               onClick={() => startEdit(w)}
