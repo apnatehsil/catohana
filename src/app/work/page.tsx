@@ -1,0 +1,370 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Plus, Search, Trash2, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
+import { api, StoredClient } from '@/lib/api-client';
+import { formatISTDate } from '@/lib/formatters';
+
+type WorkStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
+type WorkPriority = 'LOW' | 'MEDIUM' | 'HIGH';
+
+interface WorkOrder {
+  id: string;
+  workCode: string;
+  clientId: string;
+  clientName: string;
+  serviceType: string;
+  assignedTo: string;
+  dueDate: string;
+  priority: WorkPriority;
+  status: WorkStatus;
+  notes: string;
+}
+
+const STORAGE_KEY = 'catohana_work_orders_v1';
+
+const SERVICE_OPTIONS = [
+  'GST Monthly Return (GSTR-1 & 3B)',
+  'Income Tax Return (ITR)',
+  'Tax Audit (44AB)',
+  'TDS Return (24Q / 26Q)',
+  'ROC / MCA Annual Filing',
+  'Accounting & Bookkeeping',
+  'GST Registration / Amendment',
+  'Other Advisory',
+];
+
+const SEED_WORK: WorkOrder[] = [
+  {
+    id: 'wk-1',
+    workCode: 'WK-2026-0001',
+    clientId: 'cl-1',
+    clientName: 'Shree Balaji Agro Industries',
+    serviceType: 'GST Monthly Return (GSTR-1 & 3B)',
+    assignedTo: 'Amit Sharma',
+    dueDate: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10),
+    priority: 'HIGH',
+    status: 'IN_PROGRESS',
+    notes: 'Purchase register reconciliation pending.',
+  },
+  {
+    id: 'wk-2',
+    workCode: 'WK-2026-0002',
+    clientId: 'cl-2',
+    clientName: 'Haryana Cotton & Ginning Mills',
+    serviceType: 'TDS Return (24Q / 26Q)',
+    assignedTo: 'Neha Verma',
+    dueDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+    priority: 'MEDIUM',
+    status: 'PENDING',
+    notes: 'Challan details requested from client.',
+  },
+];
+
+export default function WorkManagementPage() {
+  const { data: clients = [] } = useQuery({
+    queryKey: ['clients'],
+    queryFn: () => api.get<StoredClient[]>('/clients'),
+  });
+
+  const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | WorkStatus>('ALL');
+  const [showForm, setShowForm] = useState(false);
+
+  const [form, setForm] = useState({
+    clientId: '',
+    serviceType: SERVICE_OPTIONS[0],
+    assignedTo: '',
+    dueDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+    priority: 'MEDIUM' as WorkPriority,
+    notes: '',
+  });
+
+  useEffect(() => {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      try {
+        setWorkOrders(JSON.parse(raw) as WorkOrder[]);
+        return;
+      } catch {
+        // fallback to seed
+      }
+    }
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED_WORK));
+    setWorkOrders(SEED_WORK);
+  }, []);
+
+  const saveWorkOrders = (next: WorkOrder[]) => {
+    setWorkOrders(next);
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  };
+
+  const handleAdd = () => {
+    const selectedClient = clients.find((c) => c.id === form.clientId);
+    if (!selectedClient) return;
+
+    const newOrder: WorkOrder = {
+      id: `wk-${Date.now()}`,
+      workCode: `WK-2026-${String(workOrders.length + 1).padStart(4, '0')}`,
+      clientId: selectedClient.id,
+      clientName: selectedClient.name,
+      serviceType: form.serviceType,
+      assignedTo: form.assignedTo.trim() || selectedClient.assignedEmployeeName || 'Unassigned',
+      dueDate: form.dueDate,
+      priority: form.priority,
+      status: 'PENDING',
+      notes: form.notes.trim(),
+    };
+
+    saveWorkOrders([newOrder, ...workOrders]);
+    setShowForm(false);
+    setForm({
+      clientId: '',
+      serviceType: SERVICE_OPTIONS[0],
+      assignedTo: '',
+      dueDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+      priority: 'MEDIUM',
+      notes: '',
+    });
+  };
+
+  const updateStatus = (id: string, status: WorkStatus) => {
+    saveWorkOrders(workOrders.map((w) => (w.id === id ? { ...w, status } : w)));
+  };
+
+  const deleteWork = (id: string) => {
+    saveWorkOrders(workOrders.filter((w) => w.id !== id));
+  };
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return workOrders.filter((w) => {
+      const matchesStatus = statusFilter === 'ALL' || w.status === statusFilter;
+      const matchesQuery =
+        !q ||
+        w.clientName.toLowerCase().includes(q) ||
+        w.workCode.toLowerCase().includes(q) ||
+        w.serviceType.toLowerCase().includes(q) ||
+        w.assignedTo.toLowerCase().includes(q);
+      return matchesStatus && matchesQuery;
+    });
+  }, [workOrders, search, statusFilter]);
+
+  const counts = useMemo(
+    () => ({
+      pending: workOrders.filter((w) => w.status === 'PENDING').length,
+      inProgress: workOrders.filter((w) => w.status === 'IN_PROGRESS').length,
+      completed: workOrders.filter((w) => w.status === 'COMPLETED').length,
+    }),
+    [workOrders]
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">Work Management</h1>
+          <p className="text-sm text-slate-500">
+            Assign ITR, GST, TDS, and Audit tasks to staff and track completion deadlines.
+          </p>
+        </div>
+        <button
+          onClick={() => setShowForm((prev) => !prev)}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700"
+        >
+          <Plus className="h-4 w-4" />
+          New Work Order
+        </button>
+      </div>
+
+      {/* Summary Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between">
+          <div>
+            <p className="text-xs uppercase text-slate-500">Pending</p>
+            <p className="text-2xl font-bold mt-1">{counts.pending}</p>
+          </div>
+          <AlertCircle className="h-6 w-6 text-amber-500" />
+        </div>
+        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between">
+          <div>
+            <p className="text-xs uppercase text-slate-500">In Progress</p>
+            <p className="text-2xl font-bold mt-1">{counts.inProgress}</p>
+          </div>
+          <Clock className="h-6 w-6 text-indigo-500" />
+        </div>
+        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between">
+          <div>
+            <p className="text-xs uppercase text-slate-500">Completed</p>
+            <p className="text-2xl font-bold mt-1">{counts.completed}</p>
+          </div>
+          <CheckCircle2 className="h-6 w-6 text-emerald-500" />
+        </div>
+      </div>
+
+      {showForm && (
+        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+          <h2 className="text-sm font-semibold">Create Work Order</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <select
+              value={form.clientId}
+              onChange={(e) => setForm({ ...form, clientId: e.target.value })}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+            >
+              <option value="">Select Client *</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.clientCode})
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={form.serviceType}
+              onChange={(e) => setForm({ ...form, serviceType: e.target.value })}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+            >
+              {SERVICE_OPTIONS.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+
+            <input
+              placeholder="Assigned Staff Name"
+              value={form.assignedTo}
+              onChange={(e) => setForm({ ...form, assignedTo: e.target.value })}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+            />
+
+            <input
+              type="date"
+              value={form.dueDate}
+              onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+            />
+
+            <select
+              value={form.priority}
+              onChange={(e) => setForm({ ...form, priority: e.target.value as WorkPriority })}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+            >
+              <option value="HIGH">High Priority</option>
+              <option value="MEDIUM">Medium Priority</option>
+              <option value="LOW">Low Priority</option>
+            </select>
+
+            <input
+              placeholder="Notes / Pending Documents"
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button
+              onClick={() => setShowForm(false)}
+              className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              disabled={!form.clientId}
+              onClick={handleAdd}
+              className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              Save Work Order
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Filters & Table */}
+      <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="relative w-full max-w-sm">
+            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search work code, client, service, or staff..."
+              className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent"
+            />
+          </div>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'ALL' | WorkStatus)}
+            className="text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="PENDING">Pending</option>
+            <option value="IN_PROGRESS">In Progress</option>
+            <option value="COMPLETED">Completed</option>
+          </select>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs uppercase text-slate-500 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                <th className="px-4 py-3">Work #</th>
+                <th className="px-4 py-3">Client & Service</th>
+                <th className="px-4 py-3">Assigned To</th>
+                <th className="px-4 py-3">Due Date</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                    No work orders found. Click &quot;New Work Order&quot; to create one.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((w) => (
+                  <tr key={w.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td className="px-4 py-3 font-mono text-xs text-slate-500">{w.workCode}</td>
+                    <td className="px-4 py-3">
+                      <p className="font-medium">{w.clientName}</p>
+                      <p className="text-xs text-slate-500">{w.serviceType}</p>
+                      {w.notes && <p className="text-xs text-slate-400 mt-0.5">{w.notes}</p>}
+                    </td>
+                    <td className="px-4 py-3">{w.assignedTo}</td>
+                    <td className="px-4 py-3 text-xs">{formatISTDate(w.dueDate)}</td>
+                    <td className="px-4 py-3">
+                      <select
+                        value={w.status}
+                        onChange={(e) => updateStatus(w.id, e.target.value as WorkStatus)}
+                        className="text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1"
+                      >
+                        <option value="PENDING">Pending</option>
+                        <option value="IN_PROGRESS">In Progress</option>
+                        <option value="COMPLETED">Completed</option>
+                      </select>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        onClick={() => deleteWork(w.id)}
+                        title="Delete"
+                        className="p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
