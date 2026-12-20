@@ -51,7 +51,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div>
               <span className="block leading-none">CA TOHANA</span>
               <span className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400">
-                Practice Suite 3D
+                Chartered Accountants
               </span>
             </div>
           </div>
