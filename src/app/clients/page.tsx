@@ -206,16 +206,17 @@ export default function ClientsPage() {
     if (/^https?:\/\//i.test(savedLink)) {
       window.open(savedLink, '_blank', 'noopener,noreferrer');
     } else {
-      navigator.clipboard.writeText(savedLink);
-      setStatusMsg(
-        `Folder path copied (${savedLink}). Press Win + R → Ctrl + V → Enter to open it in File Explorer.`
-      );
+      const cleanPath = savedLink.replace(/^["']|["']$/g, '');
+      window.location.href = `catohana-folder://${encodeURIComponent(cleanPath)}`;
+      navigator.clipboard?.writeText(cleanPath).catch(() => {});
+      setStatusMsg(`Opening folder: ${cleanPath}`);
     }
   };
 
   const saveClientFolderLink = () => {
     if (!linkFolderClient) return;
-    const updated = { ...folderLinks, [linkFolderClient.id]: folderLinkInput.trim() };
+    const cleanValue = folderLinkInput.trim().replace(/^["']|["']$/g, '');
+    const updated = { ...folderLinks, [linkFolderClient.id]: cleanValue };
     setFolderLinks(updated);
     window.localStorage.setItem(FOLDER_LINKS_KEY, JSON.stringify(updated));
     setStatusMsg(`Updated folder link for "${linkFolderClient.name}".`);
@@ -505,13 +506,13 @@ export default function ClientsPage() {
               </button>
             </div>
             <p className="text-xs text-slate-500">
-              Paste a <strong>Google Drive / OneDrive folder URL</strong> (opens automatically in a new tab) or a{' '}
-              <strong>PC folder path</strong> like <code>D:\Clients\FirmName</code>.
+              Paste a <strong>PC folder path</strong> like <code>C:\Users\dell\Documents\CLIENT DATABASE\FirmName</code> or a{' '}
+              <strong>Google Drive / OneDrive URL</strong>.
             </p>
             <input
               value={folderLinkInput}
               onChange={(e) => setFolderLinkInput(e.target.value)}
-              placeholder="https://drive.google.com/drive/folders/... or D:\Clients\..."
+              placeholder="C:\Users\dell\Documents\... or https://drive.google.com/..."
               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
             />
             <div className="flex justify-end gap-2">
@@ -617,11 +618,11 @@ export default function ClientsPage() {
                 <input
                   value={folderLinks[editingClient.id] || ''}
                   onChange={(e) => {
-                    const updated = { ...folderLinks, [editingClient.id]: e.target.value };
+                    const updated = { ...folderLinks, [editingClient.id]: e.target.value.replace(/^["']|["']$/g, '') };
                     setFolderLinks(updated);
                     window.localStorage.setItem(FOLDER_LINKS_KEY, JSON.stringify(updated));
                   }}
-                  placeholder="https://drive.google.com/drive/folders/... or D:\Clients\..."
+                  placeholder="C:\Users\dell\Documents\... or https://drive.google.com/..."
                   className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
                 />
               </div>
