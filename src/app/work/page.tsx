@@ -73,10 +73,24 @@ export default function WorkManagementPage() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | WorkStatus>('ALL');
   const [showForm, setShowForm] = useState(false);
 
+  // Edit / Reassign state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<Partial<WorkOrder>>({});
 
-  // Supports selecting multiple services for the same client at once
+  // Quick "Add More Services" modal for an existing client row
+  const [addMoreFor, setAddMoreFor] = useState<{
+    clientId: string;
+    clientName: string;
+    assignedTo: string;
+  } | null>(null);
+  const [extraServices, setExtraServices] = useState<string[]>([]);
+  const [extraDueDate, setExtraDueDate] = useState(() =>
+    new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10)
+  );
+  const [extraStaff, setExtraStaff] = useState('');
+  const [extraNotes, setExtraNotes] = useState('');
+
+  // Multi-service state for New Work Order form
   const [selectedServices, setSelectedServices] = useState<string[]>([SERVICE_OPTIONS[0]]);
   const [form, setForm] = useState({
     clientId: '',
@@ -122,6 +136,12 @@ export default function WorkManagementPage() {
     );
   };
 
+  const toggleExtraService = (service: string) => {
+    setExtraServices((prev) =>
+      prev.includes(service) ? prev.filter((s) => s !== service) : [...prev, service]
+    );
+  };
+
   const handleAdd = () => {
     const selectedClient = clients.find((c) => c.id === form.clientId);
     if (!selectedClient || selectedServices.length === 0) return;
@@ -150,6 +170,37 @@ export default function WorkManagementPage() {
       priority: 'MEDIUM',
       notes: '',
     });
+  };
+
+  const openAddMoreModal = (w: WorkOrder) => {
+    setAddMoreFor({
+      clientId: w.clientId,
+      clientName: w.clientName,
+      assignedTo: w.assignedTo,
+    });
+    setExtraStaff(w.assignedTo);
+    setExtraServices([]);
+    setExtraNotes('');
+  };
+
+  const handleSaveExtraServices = () => {
+    if (!addMoreFor || extraServices.length === 0) return;
+    const now = Date.now();
+    const created: WorkOrder[] = extraServices.map((srv, idx) => ({
+      id: `wk-${now}-${idx}`,
+      workCode: `WK-2026-${String(workOrders.length + idx + 1).padStart(4, '0')}`,
+      clientId: addMoreFor.clientId,
+      clientName: addMoreFor.clientName,
+      serviceType: srv,
+      assignedTo: extraStaff || addMoreFor.assignedTo || staffList[0] || 'Unassigned',
+      dueDate: extraDueDate,
+      priority: 'MEDIUM',
+      status: 'PENDING',
+      notes: extraNotes.trim(),
+    }));
+    saveWorkOrders([...created, ...workOrders]);
+    setAddMoreFor(null);
+    setExtraServices([]);
   };
 
   const startEdit = (w: WorkOrder) => {
@@ -209,11 +260,101 @@ export default function WorkManagementPage() {
 
   return (
     <div className="space-y-6">
+      {/* Quick Add More Services Modal for Existing Client */}
+      {addMoreFor && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="card-3d rounded-2xl w-full max-w-xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div>
+                <h2 className="text-base font-bold">Add More Services</h2>
+                <p className="text-xs text-slate-500">Client: {addMoreFor.clientName}</p>
+              </div>
+              <button onClick={() => setAddMoreFor(null)} className="p-1 text-slate-400">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-slate-500">
+                Tap to select 1 or more additional services ({extraServices.length} selected):
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {SERVICE_OPTIONS.map((srv) => {
+                  const active = extraServices.includes(srv);
+                  return (
+                    <button
+                      type="button"
+                      key={srv}
+                      onClick={() => toggleExtraService(srv)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
+                        active
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                          : 'border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {active ? '✓ ' : '+ '}
+                      {srv}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium mb-1">Assign To Staff</label>
+                <select
+                  value={extraStaff}
+                  onChange={(e) => setExtraStaff(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                >
+                  {Array.from(new Set([...staffList, addMoreFor.assignedTo].filter(Boolean))).map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Due Date</label>
+                <input
+                  type="date"
+                  value={extraDueDate}
+                  onChange={(e) => setExtraDueDate(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <input
+              value={extraNotes}
+              onChange={(e) => setExtraNotes(e.target.value)}
+              placeholder="Notes / Pending Documents (optional)"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+            />
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                onClick={() => setAddMoreFor(null)}
+                className="px-4 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={extraServices.length === 0}
+                onClick={handleSaveExtraServices}
+                className="btn-3d-emerald px-5 py-2 text-sm rounded-xl bg-emerald-600 text-white font-medium disabled:opacity-50"
+              >
+                Add {extraServices.length} Service{extraServices.length === 1 ? '' : 's'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Work Management</h1>
           <p className="text-sm text-slate-500">
-            Select 1 or multiple services for a client, or click Edit in front of a client to reassign staff.
+            Click <strong>+</strong> in front of any client to add more services, or <strong>Edit</strong> to reassign staff.
           </p>
         </div>
         <button
@@ -294,7 +435,6 @@ export default function WorkManagementPage() {
             />
           </div>
 
-          {/* Multi-Service Checkboxes */}
           <div className="space-y-2">
             <p className="text-xs font-medium text-slate-500">
               Select Services ({selectedServices.length} selected):
@@ -388,11 +528,11 @@ export default function WorkManagementPage() {
             <thead>
               <tr className="text-left text-xs uppercase text-slate-500 bg-slate-50/80 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
                 <th className="px-4 py-3">Work #</th>
-                <th className="px-4 py-3">Edit / Client &amp; Service</th>
+                <th className="px-4 py-3">Actions / Client &amp; Service</th>
                 <th className="px-4 py-3">Assigned Staff</th>
                 <th className="px-4 py-3">Due Date</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Action</th>
+                <th className="px-4 py-3 text-right">Delete</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -409,15 +549,24 @@ export default function WorkManagementPage() {
                     <tr key={w.id} className="hover:bg-indigo-50/30 dark:hover:bg-slate-800/40">
                       <td className="px-4 py-3 font-mono text-xs text-slate-500">{w.workCode}</td>
                       <td className="px-4 py-3">
-                        <div className="flex items-start gap-2.5">
+                        <div className="flex items-start gap-2">
                           {!isEditing ? (
-                            <button
-                              onClick={() => startEdit(w)}
-                              title="Edit / Reassign Staff (if on leave)"
-                              className="mt-0.5 p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 hover:bg-indigo-100 shrink-0"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
+                            <div className="flex items-center gap-1 mt-0.5 shrink-0">
+                              <button
+                                onClick={() => startEdit(w)}
+                                title="Edit / Reassign Staff"
+                                className="p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 hover:bg-indigo-100"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                onClick={() => openAddMoreModal(w)}
+                                title="Add More Services for this Client"
+                                className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 hover:bg-emerald-100"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           ) : (
                             <div className="flex items-center gap-1 mt-0.5 shrink-0">
                               <button
